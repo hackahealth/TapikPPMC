@@ -191,6 +191,7 @@ $r->post('/api/v1/schedules/{id}/review', [ApiController::class, 'reviewSchedule
 $r->post('/api/v1/visits/{id}/review', [ApiController::class, 'reviewVisit']);
 $r->post('/api/v1/media/{id}/decide', [ApiController::class, 'decideMedia']);
 $r->post('/api/v1/users', [ApiController::class, 'upsertUser']);
+$r->post('/api/v1/admin/reset', [ApiController::class, 'resetData']);
 
 $r->get('/wbs', [WbsController::class, 'index']);
 

@@ -371,7 +371,7 @@ final class ApiController
         }
         if (isset($b['is_active'])) $d['is_active'] = $b['is_active'] ? 1 : 0;
         $pw = (string)($b['password'] ?? '');
-        if ($pw !== '' && strlen($pw) < 8) json_out(['error' => 'weak_password', 'message' => 'رمز حداقل ۸ کاراکتر.'], 422);
+        if ($pw !== '' && strlen($pw) < 4) json_out(['error' => 'weak_password', 'message' => 'رمز حداقل ۴ کاراکتر.'], 422);
         if (!$ex) {
             if (empty($d['full_name'])) json_out(['error' => 'full_name_required'], 422);
             $generated = $pw === '' ? substr(bin2hex(random_bytes(8)), 0, 12) : null;
@@ -408,6 +408,37 @@ final class ApiController
         }
         AuditLog::write('project.wbs_api', 'project', (int)$p['id'], ['items' => $n]);
         json_out(['ok' => true, 'updated' => $n]);
+    }
+
+    /**
+     * Empty the site of operational data (admin, write). Body: {confirm:"DELETE-ALL"}.
+     * Takes a full backup first. Keeps settings, WBS, templates, the activity log and the token owner's account.
+     */
+    public function resetData(): void
+    {
+        $u = $this->staff('admin');
+        if (($this->body()['confirm'] ?? '') !== 'DELETE-ALL') json_out(['error' => 'confirm_required', 'message' => 'برای حذف همه داده‌ها confirm را برابر DELETE-ALL بفرستید.'], 422);
+        $backup = \App\Services\BackupService::run('manual');
+        if (empty($backup['ok'])) json_out(['error' => 'backup_failed', 'message' => 'پشتیبان‌گیری پیش از حذف ناموفق بود؛ چیزی حذف نشد: ' . ($backup['error'] ?? '')], 500);
+        $tables = ['progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
+            'document_comments', 'document_files', 'document_revisions', 'documents', 'schedule_items', 'schedules', 'progress_snapshots', 'warnings', 'forecasts',
+            'satellite_images', 'reports', 'project_wbs', 'project_members', 'projects', 'bot_state', 'otp_codes', 'login_attempts'];
+        $counts = [];
+        $pdo = DB::pdo();
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            foreach ($tables as $t) {
+                $has = (int)DB::value('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', [$t]);
+                if ($has) $counts[$t] = DB::run("DELETE FROM `$t`")->rowCount();
+            }
+            $counts['api_tokens'] = DB::run('DELETE FROM api_tokens WHERE user_id <> ?', [$u['id']])->rowCount();
+            $counts['bot_links'] = DB::run('DELETE FROM bot_links WHERE user_id <> ?', [$u['id']])->rowCount();
+            $counts['users'] = DB::run('DELETE FROM users WHERE id <> ?', [$u['id']])->rowCount();
+        } finally {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+        }
+        AuditLog::write('system.reset_data', 'system', null, ['deleted' => $counts, 'backup' => $backup['name'] ?? null, 'via' => 'api'], (int)$u['id']);
+        json_out(['ok' => true, 'deleted' => $counts, 'backup' => $backup['name'] ?? null, 'kept' => 'تنظیمات، WBS، قالب‌ها، گزارش فعالیت‌ها و حساب صاحب توکن']);
     }
 
     public function openapi(): void

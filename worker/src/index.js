@@ -33,7 +33,7 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.1.0' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.1.1' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const TOOLS = [
@@ -127,6 +127,11 @@ const TOOLS = [
     name: 'review_visit', description: 'تأیید یا رد گزارش بازدید میدانی (decision=approve|reject)',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, decision: { type: 'string', enum: ['approve', 'reject'] }, note: { type: 'string' } }, required: ['id', 'decision'] },
     call: (a, api) => api('POST', '/visits/' + enc(a.id) + '/review', a),
+  },
+  {
+    name: 'reset_data', description: 'حذف همه داده‌های عملیاتی سایت (نیروگاه‌ها، کاربران به‌جز صاحب توکن، مدارک، بازدیدها، برنامه‌ها، گزارش‌ها). پیش از حذف پشتیبان کامل گرفته می‌شود؛ تنظیمات، WBS، قالب‌ها و گزارش فعالیت‌ها می‌مانند. فقط مدیر و فقط وقتی کاربر صریحاً خواسته است. confirm باید DELETE-ALL باشد.',
+    inputSchema: { type: 'object', properties: { confirm: { type: 'string', enum: ['DELETE-ALL'] } }, required: ['confirm'] },
+    call: (a, api) => api('POST', '/admin/reset', { confirm: a.confirm }),
   },
   {
     name: 'decide_quarantine_media', description: 'تأیید یا رد فایل قرنطینه‌شده بازدید (فقط مدیر)',
