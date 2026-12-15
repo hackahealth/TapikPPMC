@@ -150,12 +150,13 @@ function safeEqual(a, b) {
   return r === 0;
 }
 
-async function handleMcp(request, env) {
+async function handleMcp(request, env, pathToken = '') {
   if (request.method === 'GET') return new Response('SSE stream not offered; use POST.', { status: 405, headers: { Allow: 'POST', ...CORS } });
   if (request.method === 'DELETE') return new Response(null, { status: 204, headers: CORS });
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: CORS });
 
-  const auth = request.headers.get('Authorization') || '';
+  // Claude.ai custom connectors cannot send headers: the token may also be given in the path, /mcp/<token>
+  const auth = request.headers.get('Authorization') || (pathToken ? 'Bearer ' + pathToken : '');
   if (!/^Bearer\s+\S+/i.test(auth)) {
     return json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Authorization: Bearer <API token> لازم است (از صفحه حساب کاربری سایت بسازید).' } }, 401, { 'WWW-Authenticate': 'Bearer', ...CORS });
   }
@@ -248,6 +249,8 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/mcp' || url.pathname === '/mcp/') return handleMcp(request, env);
+    const mt = url.pathname.match(/^\/mcp\/([A-Za-z0-9_\-]{20,200})\/?$/);
+    if (mt) return handleMcp(request, env, mt[1]);
     if (url.pathname.startsWith('/fwd/')) return handleForward(request, env, url);
     if (url.pathname === '/tg-hook') return handleTelegramHook(request, env, url);
     if (url.pathname === '/health' || url.pathname === '/') return json({ ok: true, server: SERVER_INFO, origin: env.ORIGIN || null, mcp: url.origin + '/mcp' });

@@ -27,6 +27,7 @@ wrangler deploy
 - آدرس سرور MCP: `https://<worker>/mcp`
 - نوع انتقال: Streamable HTTP
 - هدر: `Authorization: Bearer <توکن API>`
+- برای کلاینت‌هایی که هدر نمی‌پذیرند (Custom Connector در Claude.ai): `https://<worker>/mcp/<توکن API>` — این آدرس مانند رمز است؛ آن را جایی منتشر نکنید و در صورت افشا توکن را در «حساب کاربری» باطل کنید.
 
 ابزارها: `whoami`، `list_projects`، `get_project`، `get_progress`، `get_documents`، `get_visits`، `list_warnings`، `get_forecast`، `get_queue`، `list_reports`، `get_report`، `create_report`، `write_report_sections`.
 
