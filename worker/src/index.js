@@ -9,6 +9,15 @@
  *  cron                     calls ORIGIN/cron.php?token=CRON_TOKEN
  */
 
+// ===== تنظیمات =====
+// اگر در داشبورد Cloudflare متغیر نساخته‌اید، همین‌جا پر کنید (متغیرهای داشبورد در صورت وجود اولویت دارند).
+const CONFIG = {
+  ORIGIN: '',        // آدرس سایت بدون / آخر، مثلاً 'https://ppmc.example.ir'
+  RELAY_SECRET: '',  // رمز طولانی تصادفی؛ همان «رمز Worker» در تنظیمات سایت
+  CRON_TOKEN: '',    // اختیاری: cron.token از config/config.php سایت
+};
+const withConfig = (env) => ({ ...env, ORIGIN: env.ORIGIN || CONFIG.ORIGIN, RELAY_SECRET: env.RELAY_SECRET || CONFIG.RELAY_SECRET, CRON_TOKEN: env.CRON_TOKEN || CONFIG.CRON_TOKEN });
+
 const ALLOWED_HOSTS = new Set([
   'api.telegram.org',
   'api.anthropic.com',
@@ -245,7 +254,8 @@ async function handleTelegramHook(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, rawEnv) {
+    const env = withConfig(rawEnv || {});
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === '/mcp' || url.pathname === '/mcp/') return handleMcp(request, env);
@@ -256,7 +266,8 @@ export default {
     if (url.pathname === '/health' || url.pathname === '/') return json({ ok: true, server: SERVER_INFO, origin: env.ORIGIN || null, mcp: url.origin + '/mcp' });
     return new Response('not found', { status: 404 });
   },
-  async scheduled(event, env, ctx) {
+  async scheduled(event, rawEnv, ctx) {
+    const env = withConfig(rawEnv || {});
     if (!env.CRON_TOKEN || !env.ORIGIN) return;
     ctx.waitUntil(fetch(String(env.ORIGIN).replace(/\/+$/, '') + '/cron.php?token=' + encodeURIComponent(env.CRON_TOKEN)).then((r) => r.text()).catch(() => null));
   },
