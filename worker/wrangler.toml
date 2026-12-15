@@ -1,0 +1,17 @@
+# Cloudflare Worker — تاپیک — پایش و کنترل پیشرفت پروژه (MCP + رله سرویس‌های مسدود)
+# طراحی و توسعه: یعقوب طیبی
+name = "tapikppmc-relay"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# آدرس سایت روی هاست ایرانی (بدون / انتهایی)
+ORIGIN = "https://example.ir"
+
+# هر ۱۵ دقیقه cron.php سایت را فراخوانی می‌کند (اگر کرون DirectAdmin در دسترس نیست)
+[triggers]
+crons = ["*/15 * * * *"]
+
+# مقادیر محرمانه را با دستور زیر ثبت کنید (در فایل ننویسید):
+#   npx wrangler secret put RELAY_SECRET   ← همان «رمز Worker» در تنظیمات سایت
+#   npx wrangler secret put CRON_TOKEN     ← توکن کرون از config.php سایت (اختیاری)

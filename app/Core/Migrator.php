@@ -1,0 +1,59 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Core;
+
+use App\Services\Seeder;
+
+/** Brings the database to the current version (idempotent). Runs automatically after an upgrade upload. */
+final class Migrator
+{
+    /** Column additions for databases created by older versions: [table, column, definition] */
+    private const COLUMNS = [
+        ['wbs_items', 'evidence_hint', 'VARCHAR(500) NULL'],
+    ];
+
+    public static function runSchema(\PDO $pdo): void
+    {
+        $sql = (string)file_get_contents(APP_ROOT . '/install/schema.sql');
+        $sql = preg_replace('/^--.*$/m', '', $sql);
+        foreach (preg_split('/;\s*$/m', $sql) as $stmt) {
+            if (trim($stmt) !== '') {
+                $pdo->exec($stmt);
+            }
+        }
+        foreach (self::COLUMNS as [$t, $c, $def]) {
+            $has = (int)DB::value('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [$t, $c]);
+            if (!$has) {
+                $pdo->exec("ALTER TABLE `$t` ADD COLUMN `$c` $def");
+            }
+        }
+    }
+
+    public static function upToDate(): bool
+    {
+        try {
+            return Settings::get('schema_version') === APP_VERSION;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public static function migrate(): void
+    {
+        $lock = fopen(APP_ROOT . '/storage/tmp/migrate.lock', 'c');
+        if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
+            return;
+        }
+        self::runSchema(DB::pdo());
+        Seeder::all();
+        $old = Settings::get('schema_version');
+        Settings::set('schema_version', APP_VERSION);
+        if ($old && $old !== APP_VERSION) {
+            AuditLog::write('system.upgrade', 'system', null, ['from' => $old, 'to' => APP_VERSION]);
+        }
+        if ($lock) {
+            flock($lock, LOCK_UN);
+        }
+    }
+}

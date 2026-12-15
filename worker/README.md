@@ -1,0 +1,35 @@
+# Worker تاپیک (TapikPPMC)
+
+طراحی و توسعه: یعقوب طیبی
+
+این Worker روی Cloudflare اجرا می‌شود و سه کار انجام می‌دهد:
+
+1. **سرور MCP** در آدرس `https://<worker>/mcp`. هر مدل هوش مصنوعی که MCP را پشتیبانی کند (Claude، Gemini و غیره) می‌تواند وضعیت نیروگاه‌ها، پیشرفت، هشدارها، پیش‌بینی و گزارش‌ها را بخواند و بخش‌های متنی گزارش پیش‌نویس را بنویسد؛ با توکن «نوشتن» داده وارد یا ویرایش و موارد در انتظار را تأیید/رد کند. احراز هویت با توکن API سایت است که در «حساب کاربری» ساخته می‌شود.
+2. **رله سرویس‌هایی که از هاست ایرانی در دسترس نیستند**: تلگرام، Google Drive، سرویس هوش مصنوعی و Copernicus (تصاویر ماهواره‌ای). فقط میزبان‌های مجاز و فقط با رمز Worker.
+3. **کرون پشتیبان**: هر ۱۵ دقیقه `cron.php` سایت را فراخوانی می‌کند.
+
+## نصب
+
+```bash
+cd worker
+npm i -g wrangler          # یا npx wrangler
+wrangler login
+# در wrangler.toml مقدار ORIGIN را آدرس سایت بگذارید
+wrangler secret put RELAY_SECRET   # یک رمز طولانی تصادفی
+wrangler secret put CRON_TOKEN     # مقدار cron.token از فایل config.php سایت (اختیاری)
+wrangler deploy
+```
+
+سپس در سایت: **تنظیمات ← Worker و رله**، آدرس Worker (مثلاً `https://tapikppmc-relay.<account>.workers.dev`) و همان رمز را وارد کنید و برای هر سرویس، گزینه «از طریق Worker» را روشن کنید.
+
+## اتصال کلاینت هوش مصنوعی
+
+- آدرس سرور MCP: `https://<worker>/mcp`
+- نوع انتقال: Streamable HTTP
+- هدر: `Authorization: Bearer <توکن API>`
+
+ابزارها: `whoami`، `list_projects`، `get_project`، `get_progress`، `get_documents`، `get_visits`، `list_warnings`، `get_forecast`، `get_queue`، `list_reports`، `get_report`، `create_report`، `write_report_sections`.
+
+ابزارهای نوشتن (توکن با دسترسی «نوشتن»): `upsert_projects` (ورود/ویرایش گروهی نیروگاه‌ها)، `set_project_wbs_dates`، `upsert_user` (فقط مدیر)، `list_pending`، `get_progress_report`، `review_progress_report`، `review_document`، `review_schedule`، `review_visit`، `decide_quarantine_media` (فقط مدیر). هر تصمیم با نام صاحب توکن در گزارش فعالیت‌ها ثبت می‌شود.
+
+توکن با دسترسی «نوشتن» فقط برای مدیر و کارشناس کنترل پروژه ساخته می‌شود؛ گزارشی که از طریق MCP نوشته شود همچنان باید در سایت بازبینی، تأیید و منتشر شود.

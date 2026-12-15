@@ -1,0 +1,30 @@
+# Builds the install/update package when a version tag (v2.1.0) is pushed and attaches it to a GitHub Release.
+# Installed sites see the release on their «بروزرسانی» page and install it only after admin approval.
+name: release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check version matches tag
+        run: |
+          VER=$(grep -oP "APP_VERSION', '\K[^']+" app/bootstrap.php)
+          test "v$VER" = "${GITHUB_REF_NAME}" || { echo "APP_VERSION $VER != tag ${GITHUB_REF_NAME}"; exit 1; }
+          echo "VER=$VER" >> "$GITHUB_ENV"
+      - name: PHP lint
+        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Build package
+        run: |
+          ./build.sh
+          cd dist && sha256sum "TapikPPMC-$VER.zip" > "TapikPPMC-$VER.zip.sha256"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/TapikPPMC-$VER.zip" "dist/TapikPPMC-$VER.zip.sha256" \
+            --title "نسخه $VER" --generate-notes

@@ -1,0 +1,449 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\AuditLog;
+use App\Core\Auth;
+use App\Core\Config;
+use App\Core\DB;
+use App\Core\Settings;
+use App\Core\Jalali;
+use App\Services\ForecastService;
+use App\Services\ProgressReportService as PRS;
+use App\Services\ProjectService;
+use App\Services\ProgressService;
+use App\Services\ReportService;
+use App\Services\VisitPlanService;
+
+/**
+ * REST API v1 (bearer token). Used by the Cloudflare Worker MCP server and by other systems.
+ * Each token acts with its owner's role and project scope; "write" scope is needed for changes.
+ */
+final class ApiController
+{
+    private array $token = [];
+
+    private function auth(string $scope = 'read'): array
+    {
+        header('Access-Control-Allow-Origin: *');
+        $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+        if ($h === '' && function_exists('getallheaders')) {
+            foreach (getallheaders() as $k => $v) if (strtolower($k) === 'authorization') $h = $v;
+        }
+        $raw = preg_match('/^Bearer\s+(\S+)$/i', $h, $m) ? $m[1] : (string)($_GET['token'] ?? '');
+        if ($raw === '') json_out(['error' => 'missing_token', 'message' => 'Authorization: Bearer <token> لازم است.'], 401);
+        $t = DB::one('SELECT t.*, u.is_active FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked_at IS NULL', [hash('sha256', $raw)]);
+        if (!$t || !$t['is_active']) json_out(['error' => 'invalid_token'], 401);
+        $scopes = explode(',', $t['scopes']);
+        if (!in_array($scope, $scopes, true)) json_out(['error' => 'insufficient_scope', 'required' => $scope], 403);
+        if (!$t['last_used_at'] || strtotime($t['last_used_at']) < time() - 300) DB::update('api_tokens', ['last_used_at' => now_utc()], 'id = ?', [$t['id']]);
+        $u = DB::one('SELECT * FROM users WHERE id = ?', [$t['user_id']]);
+        Auth::setUser($u);
+        $this->token = $t;
+        return $u;
+    }
+
+    private function project(string $id): array
+    {
+        $p = DB::one('SELECT * FROM projects WHERE id = ? OR code = ?', [(int)$id, $id]) ?? json_out(['error' => 'not_found'], 404);
+        if (!Auth::canViewProject((int)$p['id'])) json_out(['error' => 'forbidden'], 403);
+        return $p;
+    }
+
+    private function body(): array
+    {
+        $j = json_decode((string)file_get_contents('php://input'), true);
+        return is_array($j) ? $j : $_POST;
+    }
+
+    private static function pub(array $p): array
+    {
+        return array_intersect_key($p, array_flip(['id', 'code', 'row_no', 'name', 'investor', 'permit_no', 'contract_type', 'county', 'location_desc', 'substation', 'voltage_kv',
+            'capacity_mw', 'operating_mw', 'connection_permit_validity', 'lat', 'lng', 'area_ha', 'employer_rep_name', 'applicant_rep_name', 'epc_contractor', 'start_date', 'cod_planned', 'status']));
+    }
+
+    public function me(): void
+    {
+        $u = $this->auth();
+        json_out(['id' => (int)$u['id'], 'name' => $u['full_name'], 'role' => $u['role'], 'role_label' => Auth::ROLES[$u['role']], 'scopes' => explode(',', $this->token['scopes']),
+            'site' => Settings::siteName(), 'version' => APP_VERSION]);
+    }
+
+    public function projects(): void
+    {
+        $this->auth();
+        $scope = Auth::projectScope();
+        $where = $scope === null ? '1=1' : ($scope ? 'p.id IN (' . implode(',', $scope) . ')' : '1=0');
+        $params = [];
+        if ($s = query('status')) { $where .= ' AND p.status = ?'; $params[] = $s; }
+        if ($c = query('county')) { $where .= ' AND p.county = ?'; $params[] = $c; }
+        if ($q = query('q')) { $where .= ' AND (p.name LIKE ? OR p.investor LIKE ? OR p.code LIKE ?)'; array_push($params, "%$q%", "%$q%", "%$q%"); }
+        $out = [];
+        foreach (DB::all("SELECT p.*, f.forecast_cod, f.category FROM projects p LEFT JOIN forecasts f ON f.project_id = p.id WHERE $where ORDER BY p.row_no, p.id", $params) as $p) {
+            $s = ProgressService::summary((int)$p['id']);
+            $out[] = self::pub($p) + ['progress_actual' => $s['actual'], 'progress_planned' => $s['planned'], 'progress_claimed' => $s['claimed'], 'spi' => $s['spi'],
+                'forecast_cod' => $p['forecast_cod'], 'forecast_category' => $p['category'],
+                'open_warnings' => (int)DB::value('SELECT COUNT(*) FROM warnings WHERE project_id = ? AND resolved_at IS NULL', [$p['id']])];
+        }
+        json_out(['count' => count($out), 'projects' => $out]);
+    }
+
+    public function project_(string $id): void
+    {
+        $this->auth();
+        $p = $this->project($id);
+        $s = ProgressService::summary((int)$p['id']);
+        unset($s['leaves']);
+        json_out(['project' => self::pub($p), 'progress' => $s,
+            'forecast' => DB::one('SELECT forecast_cod, category, method_rate, method_spi, method_gate, remaining_mw, notes, computed_at FROM forecasts WHERE project_id = ?', [$p['id']]),
+            'schedule' => DB::one('SELECT id, kind, status, cod_date, reviewed_at FROM schedules WHERE id = ?', [ProgressService::activeSchedule((int)$p['id'])['id'] ?? 0]),
+            'warnings' => DB::all('SELECT rule, level, message, first_seen FROM warnings WHERE project_id = ? AND resolved_at IS NULL', [$p['id']]),
+            'last_visit' => DB::one('SELECT checkin_at, status, inside FROM visits WHERE project_id = ? ORDER BY checkin_at DESC LIMIT 1', [$p['id']]),
+            'url' => rtrim((string)Config::get('app.url'), '/') . '/projects/' . $p['id']]);
+    }
+
+    public function progress(string $id): void
+    {
+        $this->auth();
+        $p = $this->project($id);
+        $s = ProgressService::summary((int)$p['id'], ($d = query('date')) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : null);
+        json_out(['project_id' => (int)$p['id'], 'actual' => $s['actual'], 'planned' => $s['planned'], 'claimed' => $s['claimed'], 'spi' => $s['spi'],
+            'items' => array_map(fn($l) => ['wbs' => $l['code'], 'title' => $l['title'], 'weight' => (float)$l['weight'], 'approved' => (float)$l['approved_progress'],
+                'claimed' => (float)$l['claimed_progress'], 'planned' => $l['planned_progress'], 'planned_start' => $l['planned_start'], 'planned_finish' => $l['planned_finish'],
+                'deviation' => $l['deviation'] === null ? null : round($l['deviation'], 3)], $s['leaves']),
+            'history' => DB::all('SELECT snap_date, planned, actual, claimed, spi FROM progress_snapshots WHERE project_id = ? ORDER BY snap_date DESC LIMIT 36', [$p['id']])]);
+    }
+
+    public function documents(string $id): void
+    {
+        $this->auth();
+        $p = $this->project($id);
+        json_out(['documents' => DB::all('SELECT id, wbs_code, category, mdl_code, discipline, doc_type, title, status, review_code, current_rev, claimed_progress, approved_progress, updated_at
+                                         FROM documents WHERE project_id = ? AND status <> "void" ORDER BY wbs_code, mdl_code', [$p['id']])]);
+    }
+
+    public function visits(string $id): void
+    {
+        $this->auth();
+        $p = $this->project($id);
+        $f = Auth::is('applicant') ? ' AND v.status = "approved"' : '';
+        json_out(['visits' => DB::all("SELECT v.id, v.checkin_at, v.checkout_at, v.inside, v.distance_m, v.status, v.summary, u.full_name AS inspector,
+                                       (SELECT COUNT(*) FROM visit_media m WHERE m.visit_id = v.id) AS media
+                                       FROM visits v JOIN users u ON u.id = v.inspector_id WHERE v.project_id = ? $f ORDER BY v.checkin_at DESC LIMIT 100", [$p['id']]),
+            'plans' => DB::all('SELECT planned_date, status FROM visit_plans WHERE project_id = ? AND planned_date >= ? ORDER BY planned_date', [$p['id'], date('Y-m-d', strtotime('-30 days'))])]);
+    }
+
+    public function warnings(): void
+    {
+        $this->auth();
+        $scope = Auth::projectScope();
+        $sc = $scope === null ? '' : ($scope ? ' AND w.project_id IN (' . implode(',', $scope) . ')' : ' AND 1=0');
+        json_out(['warnings' => DB::all("SELECT w.project_id, p.code, p.investor, w.rule, w.level, w.message, w.first_seen, w.last_seen FROM warnings w JOIN projects p ON p.id = w.project_id
+                                        WHERE w.resolved_at IS NULL $sc ORDER BY w.level = 'red' DESC, p.row_no")]);
+    }
+
+    public function forecast(): void
+    {
+        $this->auth();
+        $scope = Auth::projectScope();
+        json_out(['months' => ForecastService::byMonth(max(1, min(24, (int)(query('months') ?: 6))), $scope),
+            'projects' => DB::all('SELECT f.*, p.code, p.investor FROM forecasts f JOIN projects p ON p.id = f.project_id' . ($scope === null ? '' : ($scope ? ' WHERE f.project_id IN (' . implode(',', $scope) . ')' : ' WHERE 1=0')) . ' ORDER BY f.forecast_cod')]);
+    }
+
+    public function queue(): void
+    {
+        $this->auth();
+        if (!Auth::is('admin', 'controller', 'employer')) json_out(['error' => 'forbidden'], 403);
+        json_out([
+            'documents_to_review' => (int)DB::value('SELECT COUNT(*) FROM documents WHERE status = "submitted"'),
+            'visits_to_review' => (int)DB::value('SELECT COUNT(*) FROM visits WHERE status IN ("submitted","quarantined")'),
+            'quarantined_media' => (int)DB::value('SELECT COUNT(*) FROM visit_media WHERE quarantine = "pending"'),
+            'schedules_to_review' => (int)DB::value('SELECT COUNT(*) FROM schedules WHERE status = "submitted"'),
+            'reports_to_approve' => (int)DB::value('SELECT COUNT(*) FROM reports WHERE status = "review"'),
+            'red_warnings' => (int)DB::value('SELECT COUNT(*) FROM warnings WHERE resolved_at IS NULL AND level = "red"'),
+            'visit_plan_next' => ['period' => VisitPlanService::period(1), 'draft' => (int)DB::value('SELECT COUNT(*) FROM visit_plans WHERE period = ? AND status = "draft"', [VisitPlanService::period(1)])],
+        ]);
+    }
+
+    public function reports(): void
+    {
+        $this->auth();
+        $rows = [];
+        foreach (DB::all('SELECT r.id, r.project_id, r.period, r.title, r.status, r.updated_at, r.created_at FROM reports r ORDER BY r.period DESC, r.id DESC LIMIT 300') as $r) {
+            if (ReportService::canView($r)) $rows[] = $r;
+        }
+        json_out(['reports' => $rows]);
+    }
+
+    public function report(string $id): void
+    {
+        $this->auth();
+        $r = DB::one('SELECT r.*, t.sections_json FROM reports r JOIN report_templates t ON t.id = r.template_id WHERE r.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        if (!ReportService::canView($r)) json_out(['error' => 'forbidden'], 403);
+        json_out(['id' => (int)$r['id'], 'title' => $r['title'], 'period' => $r['period'], 'status' => $r['status'], 'project_id' => $r['project_id'],
+            'sections' => ReportService::sections($r), 'data' => json_decode((string)$r['data_json'], true), 'content' => json_decode((string)$r['content_json'], true)]);
+    }
+
+    /** Write narrative sections of a draft report (e.g. drafted by an external AI through MCP). */
+    public function reportSections(string $id): void
+    {
+        $u = $this->auth('write');
+        if (!Auth::is('admin', 'controller')) json_out(['error' => 'forbidden'], 403);
+        $r = DB::one('SELECT * FROM reports WHERE id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        if (!in_array($r['status'], ['draft', 'review'], true)) json_out(['error' => 'not_editable', 'status' => $r['status']], 409);
+        $content = json_decode((string)$r['content_json'], true) ?: [];
+        $in = (array)($this->body()['sections'] ?? []);
+        $set = [];
+        foreach ($in as $k => $v) if (array_key_exists($k, $content) && is_string($v)) { $content[$k] = trim($v); $set[] = $k; }
+        DB::update('reports', ['content_json' => json_encode($content, JSON_UNESCAPED_UNICODE), 'ai_provider' => 'api', 'updated_at' => now_utc()], 'id = ?', [$r['id']]);
+        AuditLog::write('report.api_sections', 'report', (int)$r['id'], ['sections' => $set, 'token' => (int)$this->token['id']], (int)$u['id']);
+        json_out(['ok' => true, 'updated' => $set, 'editable_keys' => array_keys($content)]);
+    }
+
+    public function createReport(): void
+    {
+        $u = $this->auth('write');
+        if (!Auth::is('admin', 'controller')) json_out(['error' => 'forbidden'], 403);
+        $b = $this->body();
+        $t = DB::one('SELECT * FROM report_templates WHERE id = ?', [(int)($b['template_id'] ?? 0)])
+            ?? DB::one('SELECT * FROM report_templates WHERE scope = ? ORDER BY is_approved DESC, id LIMIT 1', [empty($b['project_id']) ? 'overall' : 'project']);
+        $period = (string)($b['period'] ?? VisitPlanService::period(0));
+        if (!$t || !preg_match('/^1[34]\d{2}-(0[1-9]|1[0-2])$/', $period)) json_out(['error' => 'bad_request'], 400);
+        $p = !empty($b['project_id']) ? $this->project((string)$b['project_id']) : null;
+        if ($t['scope'] === 'project' && !$p) json_out(['error' => 'project_required'], 400);
+        $id = ReportService::create($t['scope'] === 'project' ? $p : null, $period, $t, (int)$u['id']);
+        $this->report((string)$id);
+    }
+
+    // ---------- write tools (token scope "write"; role checks as in the web panel) ----------
+
+    private function staff(string ...$roles): array
+    {
+        $u = $this->auth('write');
+        if (!Auth::is(...($roles ?: ['admin', 'controller']))) json_out(['error' => 'forbidden', 'message' => 'نقش کاربر توکن اجازه این کار را ندارد.'], 403);
+        return $u;
+    }
+
+    /** Create or update projects. Body: {project:{...}} or {projects:[{...}]}; matched by id, code or permit/investor. */
+    public function upsertProjects(): void
+    {
+        $this->staff();
+        $b = $this->body();
+        $rows = isset($b['projects']) ? (array)$b['projects'] : [(array)($b['project'] ?? $b)];
+        $out = [];
+        foreach (array_slice($rows, 0, 500) as $d) {
+            $d = array_intersect_key((array)$d, array_flip([...ProjectService::dbFields(), 'id']));
+            unset($d['created_by'], $d['created_at'], $d['logo_path']);
+            foreach (['start_date', 'cod_planned'] as $k) if (!empty($d[$k]) && !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d[$k])) $d[$k] = Jalali::parse((string)$d[$k]);
+            $ex = !empty($d['id']) ? DB::one('SELECT * FROM projects WHERE id = ?', [(int)$d['id']]) : (!empty($d['code']) ? DB::one('SELECT * FROM projects WHERE code = ?', [$d['code']]) : null);
+            $ex ??= empty($d['investor']) ? null : ProjectService::findExisting($d);
+            unset($d['id']);
+            try {
+                if ($ex) {
+                    $ch = ProjectService::update((int)$ex['id'], $d);
+                    $out[] = ['id' => (int)$ex['id'], 'action' => 'updated', 'changed' => array_keys($ch)];
+                } else {
+                    if (empty($d['investor'])) { $out[] = ['action' => 'skipped', 'error' => 'investor الزامی است']; continue; }
+                    $id = ProjectService::create($d);
+                    $out[] = ['id' => $id, 'action' => 'created', 'code' => DB::value('SELECT code FROM projects WHERE id = ?', [$id])];
+                }
+            } catch (\Throwable $e) {
+                $out[] = ['action' => 'error', 'error' => $e->getMessage()];
+            }
+        }
+        json_out(['ok' => true, 'results' => $out]);
+    }
+
+    /** Everything waiting for a decision, with ids. */
+    public function pending(): void
+    {
+        $this->auth();
+        if (!Auth::is('admin', 'controller', 'employer')) json_out(['error' => 'forbidden'], 403);
+        json_out([
+            'documents' => DB::all('SELECT d.id, p.code AS project, d.wbs_code, d.title, d.current_rev, d.claimed_progress, d.updated_at FROM documents d JOIN projects p ON p.id = d.project_id WHERE d.status = "submitted" ORDER BY d.updated_at'),
+            'schedules' => DB::all('SELECT s.id, p.code AS project, s.kind, s.version, s.cod_date, s.submitted_at FROM schedules s JOIN projects p ON p.id = s.project_id WHERE s.status = "submitted" ORDER BY s.submitted_at'),
+            'progress_reports' => DB::all('SELECT r.id, p.code AS project, r.report_no, r.source, r.submitted_at FROM progress_reports r JOIN projects p ON p.id = r.project_id WHERE r.status = "submitted" ORDER BY r.submitted_at'),
+            'visits' => DB::all('SELECT v.id, p.code AS project, v.status, v.checkin_at, v.inside FROM visits v JOIN projects p ON p.id = v.project_id WHERE v.status IN ("submitted","quarantined") ORDER BY v.checkin_at'),
+            'quarantined_media' => DB::all('SELECT m.id, m.visit_id, p.code AS project, m.type, m.quarantine_reason, m.created_at FROM visit_media m JOIN projects p ON p.id = m.project_id WHERE m.quarantine = "pending" ORDER BY m.id LIMIT 200'),
+        ]);
+    }
+
+    public function progressReport(string $id): void
+    {
+        $this->auth();
+        $r = DB::one('SELECT r.*, p.code FROM progress_reports r JOIN projects p ON p.id = r.project_id WHERE r.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        if (!Auth::canViewProject((int)$r['project_id'])) json_out(['error' => 'forbidden'], 403);
+        $base = rtrim((string)Config::get('app.url'), '/');
+        $files = [];
+        foreach (PRS::files((int)$r['id']) as $w => $list) foreach ($list as $f) $files[] = ['wbs' => $w ?: null, 'name' => $f['original_name'], 'size' => (int)$f['size'], 'sha256' => $f['sha256'], 'url' => $base . '/progress-files/' . $f['id']];
+        json_out(['report' => $r, 'items' => array_map(fn($i) => array_intersect_key($i, array_flip(['wbs_code', 'title', 'weight', 'evidence_hint', 'prev_progress', 'claimed_progress', 'actual_start', 'actual_finish', 'note', 'approved_progress', 'review_note'])), PRS::items((int)$r['id'])),
+            'files' => $files, 'url' => $base . '/progress/' . $r['id']]);
+    }
+
+    /** Body: {decision:"accept"|"return", approved:{wbs:%}, notes:{wbs:text}, note:"..."}; approved defaults to the claimed value. */
+    public function reviewProgressReport(string $id): void
+    {
+        $u = $this->staff();
+        $r = DB::one('SELECT * FROM progress_reports WHERE id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        $b = $this->body();
+        $accept = ($b['decision'] ?? '') === 'accept';
+        $note = trim((string)($b['note'] ?? ''));
+        if (!$accept && mb_strlen($note) < 5) json_out(['error' => 'note_required', 'message' => 'دلیل برگشت را بنویسید.'], 422);
+        $approved = (array)($b['approved'] ?? []);
+        if ($accept && empty($b['approved'])) foreach (DB::all('SELECT wbs_code, claimed_progress FROM progress_report_items WHERE report_id = ?', [$r['id']]) as $i) $approved[$i['wbs_code']] = $i['claimed_progress'];
+        try {
+            PRS::review($r, $accept, $approved, (array)($b['notes'] ?? []), $note, (int)$u['id']);
+        } catch (\Throwable $e) {
+            json_out(['error' => 'conflict', 'message' => $e->getMessage()], 409);
+        }
+        $this->progressReport((string)$r['id']);
+    }
+
+    /** Body: {code:"A"|"B"|"C"|"D", note, approved_progress?} */
+    public function reviewDocument(string $id): void
+    {
+        $this->staff();
+        $d = DB::one('SELECT * FROM documents WHERE id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        $rev = DB::one('SELECT * FROM document_revisions WHERE document_id = ? AND status = "submitted" ORDER BY rev_no DESC LIMIT 1', [$d['id']]);
+        if ($d['status'] !== 'submitted' || !$rev) json_out(['error' => 'not_submitted'], 409);
+        $b = $this->body();
+        $code = strtoupper((string)($b['code'] ?? ''));
+        if (!isset(\App\Services\DocumentService::CODES[$code])) json_out(['error' => 'bad_code', 'allowed' => array_keys(\App\Services\DocumentService::CODES)], 422);
+        $note = trim((string)($b['note'] ?? ''));
+        if (in_array($code, ['C', 'D'], true) && mb_strlen($note) < 5) json_out(['error' => 'note_required'], 422);
+        $ap = isset($b['approved_progress']) && is_numeric($b['approved_progress']) ? max(0, min(100, (float)$b['approved_progress'])) : null;
+        \App\Services\DocumentService::review($d, $rev, $code, $note, ['via' => 'api'], $ap);
+        json_out(['ok' => true, 'document' => DB::one('SELECT id, status, review_code, approved_progress FROM documents WHERE id = ?', [$d['id']])]);
+    }
+
+    /** Body: {decision:"approve"|"reject", note} */
+    public function reviewSchedule(string $id): void
+    {
+        $this->staff();
+        $s = DB::one('SELECT s.*, p.code, p.name, p.capacity_mw FROM schedules s JOIN projects p ON p.id = s.project_id WHERE s.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        if ($s['status'] !== 'submitted') json_out(['error' => 'not_submitted'], 409);
+        $b = $this->body();
+        $approve = ($b['decision'] ?? '') === 'approve';
+        $note = trim((string)($b['note'] ?? ''));
+        if (!$approve && mb_strlen($note) < 5) json_out(['error' => 'note_required'], 422);
+        ScheduleController::applyReview($s, $approve, $note);
+        json_out(['ok' => true, 'status' => $approve ? 'approved' : 'rejected']);
+    }
+
+    /** Body: {decision:"approve"|"reject", note} */
+    public function reviewVisit(string $id): void
+    {
+        $u = $this->staff();
+        $v = DB::one('SELECT * FROM visits WHERE id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        if (!in_array($v['status'], ['submitted', 'quarantined'], true)) json_out(['error' => 'not_submitted'], 409);
+        $b = $this->body();
+        $approve = ($b['decision'] ?? '') === 'approve';
+        if ($v['status'] === 'quarantined' && $approve && !Auth::is('admin')) json_out(['error' => 'forbidden', 'message' => 'بازدید قرنطینه را فقط مدیر سامانه تأیید می‌کند.'], 403);
+        \App\Services\VisitService::review($v, $approve, trim((string)($b['note'] ?? '')), (int)$u['id']);
+        json_out(['ok' => true, 'status' => $approve ? 'approved' : 'rejected']);
+    }
+
+    /** Body: {decision:"approve"|"reject", note} — admin only, like the panel. */
+    public function decideMedia(string $id): void
+    {
+        $u = $this->staff('admin');
+        $m = DB::one('SELECT * FROM visit_media WHERE id = ? AND quarantine = "pending"', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        $b = $this->body();
+        \App\Services\VisitService::decideMedia((int)$m['id'], ($b['decision'] ?? '') === 'approve', (int)$u['id'], (string)($b['note'] ?? ''));
+        json_out(['ok' => true]);
+    }
+
+    /** Create or update a user. Body: {username, full_name, role, mobile?, organization?, password?, is_active?, project_ids?:[...]} — admin only. */
+    public function upsertUser(): void
+    {
+        $this->staff('admin');
+        $b = $this->body();
+        $username = strtolower(trim((string)($b['username'] ?? '')));
+        if (!preg_match('/^[a-z0-9._\-]{3,60}$/', $username)) json_out(['error' => 'bad_username'], 422);
+        $ex = DB::one('SELECT * FROM users WHERE username = ?', [$username]);
+        $d = [];
+        foreach (['full_name', 'organization', 'email'] as $k) if (isset($b[$k])) $d[$k] = mb_substr(trim((string)$b[$k]), 0, 150);
+        if (isset($b['mobile'])) $d['mobile'] = normalize_mobile((string)$b['mobile']) ?: null;
+        if (isset($b['role'])) {
+            if (!isset(Auth::ROLES[$b['role']])) json_out(['error' => 'bad_role', 'allowed' => array_keys(Auth::ROLES)], 422);
+            $d['role'] = $b['role'];
+        }
+        if (isset($b['is_active'])) $d['is_active'] = $b['is_active'] ? 1 : 0;
+        $pw = (string)($b['password'] ?? '');
+        if ($pw !== '' && strlen($pw) < 8) json_out(['error' => 'weak_password', 'message' => 'رمز حداقل ۸ کاراکتر.'], 422);
+        if (!$ex) {
+            if (empty($d['full_name'])) json_out(['error' => 'full_name_required'], 422);
+            $generated = $pw === '' ? substr(bin2hex(random_bytes(8)), 0, 12) : null;
+            $id = DB::insert('users', $d + ['username' => $username, 'role' => $d['role'] ?? 'applicant', 'password_hash' => password_hash($generated ?? $pw, PASSWORD_DEFAULT), 'created_at' => now_utc()]);
+            AuditLog::write('user.create', 'user', $id, ['username' => $username, 'via' => 'api']);
+        } else {
+            $id = (int)$ex['id'];
+            $generated = null;
+            if ($pw !== '') $d['password_hash'] = password_hash($pw, PASSWORD_DEFAULT);
+            if ($d) DB::update('users', $d + ['updated_at' => now_utc(), 'session_version' => (int)$ex['session_version'] + ($pw !== '' || isset($d['role']) || isset($d['is_active']) ? 1 : 0)], 'id = ?', [$id]);
+            AuditLog::write('user.update', 'user', $id, ['fields' => array_keys(array_diff_key($d, ['password_hash' => 1])), 'via' => 'api']);
+        }
+        if (isset($b['project_ids']) && is_array($b['project_ids'])) {
+            DB::run('DELETE FROM project_members WHERE user_id = ?', [$id]);
+            foreach (array_unique(array_map('intval', $b['project_ids'])) as $pid) {
+                if (DB::value('SELECT id FROM projects WHERE id = ?', [$pid])) DB::insert('project_members', ['project_id' => $pid, 'user_id' => $id, 'created_at' => now_utc()]);
+            }
+        }
+        json_out(['ok' => true, 'id' => $id, 'action' => $ex ? 'updated' : 'created'] + ($generated ? ['temporary_password' => $generated] : []));
+    }
+
+    /** Set planned dates / weights of a project's WBS items. Body: {items:[{wbs, planned_start?, planned_finish?, actual_start?, actual_finish?}]} */
+    public function projectWbs(string $id): void
+    {
+        $this->staff();
+        $p = $this->project($id);
+        $n = 0;
+        foreach ((array)($this->body()['items'] ?? []) as $it) {
+            $set = [];
+            foreach (['planned_start', 'planned_finish', 'actual_start', 'actual_finish'] as $k) {
+                if (!empty($it[$k])) $set[$k] = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$it[$k]) ? $it[$k] : Jalali::parse((string)$it[$k]);
+            }
+            if ($set && !in_array(null, $set, true)) $n += DB::update('project_wbs', $set + ['updated_at' => now_utc()], 'project_id = ? AND wbs_code = ?', [$p['id'], (string)($it['wbs'] ?? '')]);
+        }
+        AuditLog::write('project.wbs_api', 'project', (int)$p['id'], ['items' => $n]);
+        json_out(['ok' => true, 'updated' => $n]);
+    }
+
+    public function openapi(): void
+    {
+        header('Access-Control-Allow-Origin: *');
+        $base = rtrim((string)Config::get('app.url'), '/') . '/api/v1';
+        $get = fn(string $sum, array $params = []) => ['get' => ['summary' => $sum, 'parameters' => $params, 'responses' => ['200' => ['description' => 'OK']]]];
+        $post = fn(string $sum) => ['summary' => $sum, 'requestBody' => ['content' => ['application/json' => ['schema' => ['type' => 'object']]]], 'responses' => ['200' => ['description' => 'OK']]];
+        $idp = [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string'], 'description' => 'شناسه یا کد نیروگاه']];
+        json_out(['openapi' => '3.0.3', 'info' => ['title' => Settings::siteName() . ' API', 'version' => APP_VERSION, 'description' => 'طراحی و توسعه: یعقوب طیبی'],
+            'servers' => [['url' => $base]],
+            'components' => ['securitySchemes' => ['bearer' => ['type' => 'http', 'scheme' => 'bearer']]], 'security' => [['bearer' => []]],
+            'paths' => [
+                '/me' => $get('کاربر توکن'),
+                '/projects/{id}' => $get('خلاصه نیروگاه', $idp),
+                '/projects/{id}/progress' => $get('پیشرفت بندهای WBS', $idp),
+                '/projects/{id}/documents' => $get('مدارک نیروگاه', $idp),
+                '/projects/{id}/visits' => $get('بازدیدها و برنامه بازدید', $idp),
+                '/warnings' => $get('هشدارهای باز'),
+                '/forecast' => $get('پیش‌بینی مگاوات بهره‌برداری', [['name' => 'months', 'in' => 'query', 'schema' => ['type' => 'integer']]]),
+                '/queue' => $get('کارهای در انتظار بررسی'),
+                '/reports' => ['get' => ['summary' => 'فهرست گزارش‌ها', 'responses' => ['200' => ['description' => 'OK']]],
+                    'post' => ['summary' => 'ساخت گزارش ماهانه (write)', 'requestBody' => ['content' => ['application/json' => ['schema' => ['type' => 'object', 'properties' => ['project_id' => ['type' => 'string'], 'period' => ['type' => 'string', 'example' => '1405-08'], 'template_id' => ['type' => 'integer']]]]]], 'responses' => ['200' => ['description' => 'OK']]]],
+                '/reports/{id}' => $get('گزارش با داده‌ها', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
+                '/pending' => $get('همه موارد منتظر تصمیم با شناسه'),
+                '/progress-reports/{id}' => $get('گزارش پیشرفت متقاضی با اسناد', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
+                '/projects' => $get('فهرست نیروگاه‌ها با پیشرفت') + ['post' => $post('ورود/ویرایش گروهی نیروگاه‌ها {projects:[...]} (write)')],
+                '/projects/{id}/wbs' => ['post' => $post('تاریخ‌های برنامه/واقعی بندهای WBS {items:[{wbs,planned_start,planned_finish}]} (write)')],
+                '/progress-reports/{id}/review' => ['post' => $post('بررسی گزارش پیشرفت {decision:accept|return, approved:{wbs:%}, note} (write)')],
+                '/documents/{id}/review' => ['post' => $post('بررسی مدرک {code:A|B|C|D, note, approved_progress} (write)')],
+                '/schedules/{id}/review' => ['post' => $post('تأیید/رد برنامه {decision:approve|reject, note} (write)')],
+                '/visits/{id}/review' => ['post' => $post('تأیید/رد بازدید {decision, note} (write)')],
+                '/media/{id}/decide' => ['post' => $post('تصمیم درباره فایل قرنطینه {decision, note} (write، مدیر)')],
+                '/users' => ['post' => $post('ساخت/ویرایش کاربر {username, full_name, role, mobile, password, project_ids} (write، مدیر)')],
+                '/reports/{id}/sections' => ['post' => ['summary' => 'نوشتن بخش‌های متنی گزارش پیش‌نویس (write)', 'parameters' => [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]],
+                    'requestBody' => ['content' => ['application/json' => ['schema' => ['type' => 'object', 'properties' => ['sections' => ['type' => 'object', 'additionalProperties' => ['type' => 'string']]]]]]], 'responses' => ['200' => ['description' => 'OK']]]],
+            ]]);
+    }
+}

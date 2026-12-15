@@ -1,0 +1,26 @@
+/* تاپیک — پایش و کنترل پیشرفت پروژه — طراحی و توسعه: یعقوب طیبی */
+@font-face { font-family: Vazirmatn; src: url(../vendor/vazirmatn/Vazirmatn-Regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Vazirmatn; src: url(../vendor/vazirmatn/Vazirmatn-Bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+:root { --brand: #12506b; --brand-2: #1f6f8b; --sun: #f2a33a; }
+body { font-family: Vazirmatn, Tahoma, sans-serif; background: #f3f6f9; }
+.bg-brand { background: linear-gradient(90deg, var(--brand), var(--brand-2)); }
+.guest-bg { background: radial-gradient(circle at 20% 10%, #2a7fa0, var(--brand) 60%, #0b3446); }
+.btn-primary { --bs-btn-bg: var(--brand-2); --bs-btn-border-color: var(--brand-2); --bs-btn-hover-bg: var(--brand); --bs-btn-hover-border-color: var(--brand); }
+.card { border: 0; box-shadow: 0 1px 3px rgba(16, 40, 60, .08); }
+.card-header { background: #fff; font-weight: 700; }
+.card.stat { border-right: 4px solid var(--sun); }
+.table-group td { background: #f4f8fb !important; }
+.bg-teal { background-color: #20c997 !important; }
+tr[role=button] { cursor: pointer; }
+.form-label { font-size: .85rem; margin-bottom: .2rem; color: #4a5a68; }
+.leaflet-container { font-family: inherit; z-index: 0; }
+.leaflet-draw-tooltip { font-family: inherit; }
+.mk-secondary { fill: #6c757d; stroke: #495057; }
+.mk-info { fill: #0dcaf0; stroke: #0a8ea8; }
+.mk-primary { fill: #0d6efd; stroke: #0a4fb5; }
+.mk-warning { fill: #ffc107; stroke: #b38600; }
+.mk-teal { fill: #20c997; stroke: #148a67; }
+.mk-success { fill: #198754; stroke: #0f5132; }
+.mk-danger { fill: #dc3545; stroke: #8a1f2a; }
+code { font-size: .8em; }
+@media print { nav, footer, .btn, form { display: none !important; } body { background: #fff; } }

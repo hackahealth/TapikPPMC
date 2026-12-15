@@ -1,0 +1,11 @@
+<?php $x = $x ?? []; ?>
+<?php if (!empty($x['rows'])): ?><div class="table-responsive"><table class="table table-sm table-bordered small mb-1">
+<?php if (!empty($x['head'])): ?><thead class="table-light"><tr><?php foreach ($x['head'] as $h): ?><th><?= e($h) ?></th><?php endforeach; ?></tr></thead><?php endif; ?>
+<tbody><?php foreach ($x['rows'] as $row): ?><tr><?php foreach ($row as $c): ?><td><?= e($c) ?></td><?php endforeach; ?></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
+<?php if (!empty($x['note'])): ?><div class="small text-muted mb-2"><?= e($x['note']) ?></div><?php endif; ?>
+<?php if (!empty($x['chart'])): $cid = 'c' . bin2hex(random_bytes(3)); ?><div style="height:220px"><canvas id="<?= $cid ?>"></canvas></div>
+<script>document.addEventListener('DOMContentLoaded', function () { if (!window.Chart) return; const d = <?= json_encode($x['chart']) ?>;
+new Chart(document.getElementById('<?= $cid ?>'), { type: 'line', data: { datasets: [
+ { label: 'برنامه', data: d.plan.map(p => ({ x: p[0], y: p[1] })), borderColor: '#0d6efd', pointRadius: 0 },
+ { label: 'واقعی', data: d.actual.map(p => ({ x: p[0], y: p[1] })), borderColor: '#dc3545', pointRadius: 0 }] },
+ options: { animation: false, maintainAspectRatio: false, parsing: false, scales: { x: { type: 'category', labels: [...new Set([...d.plan.map(p => p[0]), ...d.actual.map(p => p[0])])].sort() }, y: { min: 0, max: 100 } } } }); });</script><?php endif; ?>
