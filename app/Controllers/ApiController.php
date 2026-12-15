@@ -441,6 +441,94 @@ final class ApiController
         json_out(['ok' => true, 'deleted' => $counts, 'backup' => $backup['name'] ?? null, 'kept' => 'تنظیمات، WBS، قالب‌ها، گزارش فعالیت‌ها و حساب صاحب توکن']);
     }
 
+    private const SECRET_HINT = '/(token|secret|pass|_key$|^ai_key$|sms_cfg_|refresh)/';
+    private const READONLY_SETTINGS = ['schema_version', 'chain_anchor_date', 'nightly_date', 'cron_last_run', 'update_checked_at', 'update_latest', 'update_last'];
+
+    /** All settings; secret values are masked. */
+    public function settings(): void
+    {
+        $this->staff('admin');
+        $out = [];
+        foreach (DB::all('SELECT `key`, `value`, updated_at FROM settings ORDER BY `key`') as $r) {
+            $secret = (bool)preg_match(self::SECRET_HINT, $r['key']);
+            $out[$r['key']] = $secret ? ($r['value'] !== null && $r['value'] !== '' ? '•••• (set)' : '') : $r['value'];
+        }
+        json_out(['settings' => $out]);
+    }
+
+    /** Body: {settings:{key:value}} — null deletes the value. */
+    public function updateSettings(): void
+    {
+        $this->staff('admin');
+        $in = (array)($this->body()['settings'] ?? []);
+        $done = [];
+        $bad = [];
+        foreach ($in as $k => $v) {
+            if (!preg_match('/^[a-z0-9_]{2,60}$/', (string)$k) || in_array($k, self::READONLY_SETTINGS, true)) { $bad[] = $k; continue; }
+            Settings::set((string)$k, $v === null ? null : (is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : (string)$v));
+            $done[] = $k;
+        }
+        AuditLog::write('settings.update', 'settings', null, ['keys' => $done, 'via' => 'api']);
+        json_out(['ok' => true, 'updated' => $done, 'rejected' => $bad]);
+    }
+
+    public function users(): void
+    {
+        $this->staff('admin', 'controller');
+        $rows = DB::all('SELECT id, username, full_name, mobile, email, organization, role, is_active, last_login_at, created_at FROM users ORDER BY id');
+        $mem = [];
+        foreach (DB::all('SELECT user_id, project_id FROM project_members') as $m) $mem[$m['user_id']][] = (int)$m['project_id'];
+        foreach ($rows as &$r) $r['project_ids'] = $mem[$r['id']] ?? [];
+        json_out(['users' => $rows]);
+    }
+
+    public function deleteUser(string $id): void
+    {
+        $u = $this->staff('admin');
+        $t = DB::one('SELECT * FROM users WHERE id = ? OR username = ?', [(int)$id, $id]) ?? json_out(['error' => 'not_found'], 404);
+        if ((int)$t['id'] === (int)$u['id']) json_out(['error' => 'self', 'message' => 'حساب صاحب توکن حذف نمی‌شود.'], 422);
+        DB::run('DELETE FROM api_tokens WHERE user_id = ?', [$t['id']]);
+        DB::run('DELETE FROM bot_links WHERE user_id = ?', [$t['id']]);
+        DB::run('DELETE FROM users WHERE id = ?', [$t['id']]);
+        AuditLog::write('user.delete', 'user', (int)$t['id'], ['username' => $t['username'], 'via' => 'api'], (int)$u['id']);
+        json_out(['ok' => true]);
+    }
+
+    public function deleteProject(string $id): void
+    {
+        $u = $this->staff('admin');
+        $p = $this->project($id);
+        DB::run('DELETE FROM projects WHERE id = ?', [$p['id']]);
+        AuditLog::write('project.delete', 'project', (int)$p['id'], ['code' => $p['code'], 'name' => $p['name'], 'via' => 'api'], (int)$u['id']);
+        json_out(['ok' => true]);
+    }
+
+    /** Check GitHub for a newer release (admin). */
+    public function checkUpdate(): void
+    {
+        $this->staff('admin');
+        try {
+            $n = \App\Services\Updater::check();
+        } catch (\Throwable $e) {
+            json_out(['error' => 'check_failed', 'message' => $e->getMessage()], 502);
+        }
+        json_out(['current' => APP_VERSION, 'available' => $n ? ['version' => $n['version'], 'name' => $n['name'], 'notes' => $n['notes'], 'url' => $n['html_url']] : null]);
+    }
+
+    /** Install an available release (admin). Body: {version:"X.Y.Z"} — only when the user asked for it. */
+    public function applyUpdate(): void
+    {
+        $u = $this->staff('admin');
+        $ver = (string)($this->body()['version'] ?? '');
+        try {
+            $r = \App\Services\Updater::apply($ver, (int)$u['id']);
+        } catch (\Throwable $e) {
+            AuditLog::write('system.update_failed', 'system', null, ['version' => $ver, 'error' => $e->getMessage(), 'via' => 'api']);
+            json_out(['error' => 'update_failed', 'message' => $e->getMessage()], 500);
+        }
+        json_out(['ok' => true] + $r);
+    }
+
     public function openapi(): void
     {
         header('Access-Control-Allow-Origin: *');

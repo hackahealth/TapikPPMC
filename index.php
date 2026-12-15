@@ -192,6 +192,13 @@ $r->post('/api/v1/visits/{id}/review', [ApiController::class, 'reviewVisit']);
 $r->post('/api/v1/media/{id}/decide', [ApiController::class, 'decideMedia']);
 $r->post('/api/v1/users', [ApiController::class, 'upsertUser']);
 $r->post('/api/v1/admin/reset', [ApiController::class, 'resetData']);
+$r->get('/api/v1/settings', [ApiController::class, 'settings']);
+$r->get('/api/v1/updates', [ApiController::class, 'checkUpdate']);
+$r->post('/api/v1/updates/apply', [ApiController::class, 'applyUpdate']);
+$r->post('/api/v1/settings', [ApiController::class, 'updateSettings']);
+$r->get('/api/v1/users', [ApiController::class, 'users']);
+$r->post('/api/v1/users/{id}/delete', [ApiController::class, 'deleteUser']);
+$r->post('/api/v1/projects/{id}/delete', [ApiController::class, 'deleteProject']);
 
 $r->get('/wbs', [WbsController::class, 'index']);
 

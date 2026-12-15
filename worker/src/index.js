@@ -128,6 +128,29 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, decision: { type: 'string', enum: ['approve', 'reject'] }, note: { type: 'string' } }, required: ['id', 'decision'] },
     call: (a, api) => api('POST', '/visits/' + enc(a.id) + '/review', a),
   },
+  { name: 'list_users', description: 'فهرست کاربران با نقش، موبایل، وضعیت و نیروگاه‌های عضو', inputSchema: { type: 'object', properties: {} }, call: (a, api) => api('GET', '/users') },
+  {
+    name: 'delete_user', description: 'حذف کاربر (فقط مدیر؛ با شناسه یا نام کاربری). سوابق فعالیت او باقی می‌ماند.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    call: (a, api) => api('POST', '/users/' + enc(a.id) + '/delete', {}),
+  },
+  {
+    name: 'delete_project', description: 'حذف کامل یک نیروگاه و همه سوابق وابسته (فقط مدیر؛ شناسه یا کد)',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    call: (a, api) => api('POST', '/projects/' + enc(a.id) + '/delete', {}),
+  },
+  { name: 'get_settings', description: 'همه تنظیمات سایت (مقادیر محرمانه پوشیده)', inputSchema: { type: 'object', properties: {} }, call: (a, api) => api('GET', '/settings') },
+  {
+    name: 'update_settings', description: 'تغییر تنظیمات سایت: settings = {کلید: مقدار}. مثال کلیدها: site_name, org_name, employer_name, sms_driver, otp_required, worker_url, worker_secret, ai_provider, ai_key, visit_daily_capacity, holidays, update_repo, update_via_worker',
+    inputSchema: { type: 'object', properties: { settings: { type: 'object' } }, required: ['settings'] },
+    call: (a, api) => api('POST', '/settings', { settings: a.settings }),
+  },
+  { name: 'check_update', description: 'بررسی نسخه جدید سامانه در گیت‌هاب (فقط مدیر)', inputSchema: { type: 'object', properties: {} }, call: (a, api) => api('GET', '/updates') },
+  {
+    name: 'apply_update', description: 'نصب نسخه جدید سامانه با پشتیبان‌گیری کامل پیش از نصب (فقط مدیر و فقط به درخواست صریح کاربر)',
+    inputSchema: { type: 'object', properties: { version: { type: 'string' } }, required: ['version'] },
+    call: (a, api) => api('POST', '/updates/apply', { version: a.version }),
+  },
   {
     name: 'reset_data', description: 'حذف همه داده‌های عملیاتی سایت (نیروگاه‌ها، کاربران به‌جز صاحب توکن، مدارک، بازدیدها، برنامه‌ها، گزارش‌ها). پیش از حذف پشتیبان کامل گرفته می‌شود؛ تنظیمات، WBS، قالب‌ها و گزارش فعالیت‌ها می‌مانند. فقط مدیر و فقط وقتی کاربر صریحاً خواسته است. confirm باید DELETE-ALL باشد.',
     inputSchema: { type: 'object', properties: { confirm: { type: 'string', enum: ['DELETE-ALL'] } }, required: ['confirm'] },

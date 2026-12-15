@@ -31,6 +31,6 @@ wrangler deploy
 
 ابزارها: `whoami`، `list_projects`، `get_project`، `get_progress`، `get_documents`، `get_visits`، `list_warnings`، `get_forecast`، `get_queue`، `list_reports`، `get_report`، `create_report`، `write_report_sections`.
 
-ابزارهای نوشتن (توکن با دسترسی «نوشتن»): `upsert_projects` (ورود/ویرایش گروهی نیروگاه‌ها)، `set_project_wbs_dates`، `upsert_user` (فقط مدیر)، `list_pending`، `get_progress_report`، `review_progress_report`، `review_document`، `review_schedule`، `review_visit`، `decide_quarantine_media` (فقط مدیر). هر تصمیم با نام صاحب توکن در گزارش فعالیت‌ها ثبت می‌شود.
+ابزارهای نوشتن (توکن با دسترسی «نوشتن»): `upsert_projects` (ورود/ویرایش گروهی نیروگاه‌ها)، `set_project_wbs_dates`، `upsert_user` (فقط مدیر)، `list_pending`، `get_progress_report`، `review_progress_report`، `review_document`، `review_schedule`، `review_visit`، `decide_quarantine_media`، `list_users`، `delete_user`، `delete_project`، `get_settings`، `update_settings`، `check_update`، `apply_update`، `reset_data` (مدیریتی: فقط مدیر). هر تصمیم با نام صاحب توکن در گزارش فعالیت‌ها ثبت می‌شود.
 
 توکن با دسترسی «نوشتن» فقط برای مدیر و کارشناس کنترل پروژه ساخته می‌شود؛ گزارشی که از طریق MCP نوشته شود همچنان باید در سایت بازبینی، تأیید و منتشر شود.
