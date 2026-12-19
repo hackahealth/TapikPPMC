@@ -17,6 +17,12 @@
       <input type="password" name="confirm" class="form-control form-control-sm mb-2" placeholder="تکرار رمز جدید" required dir="ltr" autocomplete="new-password">
       <button class="btn btn-primary btn-sm">تغییر رمز</button>
     </form>
+  </div></div>
+  <div class="card mt-3"><div class="card-header">عکس‌ها</div><div class="card-body small">
+    <form method="post" action="<?= url('profile/prefs') ?>"><?= Csrf::field() ?>
+      <label class="form-check mb-2"><input type="checkbox" class="form-check-input" name="photos_prestamped" value="1" <?= !empty($u['photos_prestamped']) ? 'checked' : '' ?>>
+        عکس‌های من (ربات، سایت، API) خودشان واترمارک تاریخ و UTM دارند؛ واترمارک دوباره زده نشود</label>
+      <button class="btn btn-sm btn-outline-primary">ذخیره</button></form>
   </div></div></div>
 </div>
 <?php use App\Core\Settings; $appUrl = rtrim((string)App\Core\Config::get('app.url'), '/'); ?>

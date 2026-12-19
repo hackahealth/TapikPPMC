@@ -11,6 +11,10 @@ final class Migrator
     /** Column additions for databases created by older versions: [table, column, definition] */
     private const COLUMNS = [
         ['wbs_items', 'evidence_hint', 'VARCHAR(500) NULL'],
+        ['users', 'photos_prestamped', 'TINYINT(1) NOT NULL DEFAULT 0'],
+        ['visit_media', 'transcript', 'MEDIUMTEXT NULL'],
+        ['visit_media', 'ai_status', 'VARCHAR(10) NULL'],
+        ['visit_media', 'ai_error', 'VARCHAR(255) NULL'],
     ];
 
     public static function runSchema(\PDO $pdo): void

@@ -30,6 +30,7 @@ final class BotHandler
             ?? ['platform' => $this->bot->platform, 'chat_id' => $chat, 'user_id' => null, 'state' => null, 'data' => null];
         $col = $this->bot->platform . '_chat_id';
         $this->user = DB::one("SELECT * FROM users WHERE `$col` = ? AND is_active = 1", [$chat]);
+        if ($this->user) \App\Core\Auth::setUser($this->user);
         $text = trim((string)($msg['text'] ?? ''));
 
         if (str_starts_with($text, '/start')) {
@@ -58,13 +59,19 @@ final class BotHandler
         elseif (!empty($msg['document'])) {
             $file = $msg['document'];
             $mime = (string)($file['mime_type'] ?? '');
-            $type = str_starts_with($mime, 'image/') ? 'photo' : (str_starts_with($mime, 'video/') ? 'video' : (str_starts_with($mime, 'audio/') ? 'audio' : null));
-            if (!$type) { $this->reply($chat, 'فقط عکس، فیلم، صدا یا متن پذیرفته می‌شود.'); return; }
+            $type = str_starts_with($mime, 'image/') ? 'photo' : (str_starts_with($mime, 'video/') ? 'video' : (str_starts_with($mime, 'audio/') ? 'audio' : 'file'));
+            $isDoc = true;
+        }
+        if ($file && $this->user['role'] === 'applicant') {
+            $this->applicantFile($chat, $type, $file, (string)($msg['caption'] ?? ''), !empty($isDoc));
+            return;
         }
         if ($file) {
+            if ($type === 'file') { $this->reply($chat, 'فقط عکس، فیلم، صدا یا متن پذیرفته می‌شود.'); return; }
             $this->media($chat, $type, $file, (string)($msg['caption'] ?? ''));
             return;
         }
+        if ($this->user['role'] === 'applicant' && $this->applicantText($chat, $text)) return;
 
         match (true) {
             str_contains($text, 'چک‌لیست') || $text === '/checklist' => $this->checklist($chat),
@@ -109,7 +116,9 @@ final class BotHandler
         $this->reply($chat, 'سلام ' . $this->user['full_name'] . "، حساب شما به ربات متصل شد.\n"
             . (in_array($this->user['role'], ['inspector', 'admin', 'controller'], true)
                 ? "برای شروع بازدید در محل نیروگاه «📍 ثبت حضور» را بزنید (یا Live Location بفرستید). سپس عکس، فیلم، صدا یا متن بفرستید."
-                : 'با «📊 وضعیت پروژه‌ها» خلاصه پیشرفت را ببینید.'));
+                : ($this->user['role'] === 'applicant'
+                    ? "با «📄 ارسال مدرک» مستندات پروژه را بفرستید و با «🖼 اطلاعات پروژه» عکس، فیلم، صدا یا متن وضعیت پروژه را. همه تا بازبینی مشاور موقت هستند."
+                    : 'با «📊 وضعیت پروژه‌ها» خلاصه پیشرفت را ببینید.')));
     }
 
     private function inspector(string $chat): bool
@@ -170,10 +179,22 @@ final class BotHandler
         $ext = match ($type) { 'photo' => 'jpg', 'video' => 'mp4', default => 'ogg' };
         $name = $file['file_name'] ?? ($type . '-' . date('Ymd-His') . '.' . $ext);
         $v = DB::one('SELECT * FROM visits WHERE id = ?', [$open['id']]);
-        $r = VS::addMedia($v, (int)$this->user['id'], $type, $tmp, $name, $caption !== '' ? $caption : null, null, null, $this->bot->platform);
+        $pre = $type === 'photo' && (!empty($this->user['photos_prestamped']) || preg_match('/#(واترمارک|wm)\b/u', $caption));
+        $r = VS::addMedia($v, (int)$this->user['id'], $type, $tmp, $name, $caption !== '' ? $caption : null, null, null, $this->bot->platform, null, $pre);
         $this->reply($chat, $r['quarantine'] === 'pending'
             ? 'ثبت شد، ولی تا تأیید مدیر در قرنطینه است: ' . implode('، ', $r['reasons']) . "\n(برای ثبت عادی، Live Location را روشن نگه دارید.)"
             : 'ثبت شد ✔ ' . ($r['utm'] ? 'UTM ' . $r['utm'] : ''), false);
+        if ($type === 'audio' && \App\Services\AudioReport::autoEnabled()) {
+            $this->bot->sendMessage($chat, '🎙 در حال تبدیل گزارش صوتی به گزارش نوشتاری…');
+            try {
+                @set_time_limit(300);
+                $a = \App\Services\AudioReport::process((int)$r['id'], (int)$this->user['id']);
+                $this->reply($chat, "📝 پیش‌نویس گزارش (تا بازبینی موقت است):\n\n" . mb_substr((string)$a['summary'], 0, 3000)
+                    . ($a['applied'] ? "\n\nبندهای چک‌لیست به‌روزشده: " . implode('، ', array_filter($a['applied'], fn($x) => $x !== 'summary')) : ''), false);
+            } catch (\Throwable $e) {
+                $this->reply($chat, 'تبدیل صدا انجام نشد: ' . $e->getMessage() . "\nفایل صوتی ذخیره شده است.", false);
+            }
+        }
     }
 
     private function textNote(string $chat, string $text): void
@@ -278,5 +299,203 @@ final class BotHandler
         }
         VS::submit(DB::one('SELECT * FROM visits WHERE id = ?', [$open['id']]), $text);
         $this->reply($chat, 'گزارش بازدید ' . $open['name'] . ' ارسال شد ✔');
+    }
+
+    // ---------- applicant: documents and project information (all temporary until reviewed) ----------
+
+    private function data(): array
+    {
+        return json_decode((string)($this->state['data'] ?? ''), true) ?: [];
+    }
+
+    private function go(string $chat, ?string $state, array $data = []): void
+    {
+        $this->touch($chat, ['state' => $state, 'data' => $data ? json_encode($data, JSON_UNESCAPED_UNICODE) : null]);
+    }
+
+    private function say(string $chat, string $text): void
+    {
+        $this->bot->sendMessage($chat, $text, BotClient::applicantKeyboard((string)($this->state['state'] ?? '')));
+    }
+
+    private function myProjects(): array
+    {
+        return DB::all('SELECT p.* FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.row_no, p.id', [$this->user['id']]);
+    }
+
+    private static function pick(string $text, int $max): ?int
+    {
+        $n = latin_digits(trim($text));
+        return ctype_digit($n) && (int)$n >= 0 && (int)$n <= $max ? (int)$n : null;
+    }
+
+    /** Applicant text: menu buttons and the steps of each flow. Returns false when not handled here. */
+    private function applicantText(string $chat, string $text): bool
+    {
+        $st = (string)($this->state['state'] ?? '');
+        $d = $this->data();
+        if (str_contains($text, 'انصراف') || str_contains($text, 'پایان ارسال')) {
+            $this->go($chat, null);
+            $this->say($chat, 'تمام شد. همه موارد ارسالی تا بازبینی مشاور موقت هستند.');
+            return true;
+        }
+        if (str_contains($text, 'ارسال مدرک') || $text === '/doc') return $this->startFlow($chat, 'doc');
+        if (str_contains($text, 'اطلاعات پروژه') || $text === '/info') return $this->startFlow($chat, 'info');
+        if (str_contains($text, 'ارسال برای بررسی')) { $this->submitDoc($chat); return true; }
+
+        if ($st === 'ap_project') {
+            $ps = $this->myProjects();
+            $i = self::pick($text, count($ps));
+            if (!$i) { $this->say($chat, 'شماره نیروگاه را از فهرست بفرستید.'); return true; }
+            return $this->afterProject($chat, (string)$d['next'], $ps[$i - 1]);
+        }
+        if ($st === 'ap_doc') {
+            $i = self::pick($text, count($d['docs'] ?? []));
+            if ($i === null) { $this->say($chat, 'شماره مدرک را بفرستید (۰ = مدرک جدید).'); return true; }
+            if ($i === 0) return $this->askWbs($chat, (int)$d['pid']);
+            return $this->openDoc($chat, (int)$d['docs'][$i - 1]);
+        }
+        if ($st === 'ap_wbs') {
+            $i = self::pick($text, count($d['wbs'] ?? []));
+            if (!$i) { $this->say($chat, 'شماره بند را از فهرست بفرستید.'); return true; }
+            $this->go($chat, 'ap_title', ['pid' => $d['pid'], 'wbs' => $d['wbs'][$i - 1]]);
+            $this->say($chat, 'عنوان مدرک را بنویسید (مثلاً «مجوز محیط زیست»):');
+            return true;
+        }
+        if ($st === 'ap_title') {
+            $title = mb_substr(trim($text), 0, 250);
+            if (mb_strlen($title) < 3) { $this->say($chat, 'عنوان کوتاه است.'); return true; }
+            $w = DB::one('SELECT * FROM wbs_items WHERE code = ?', [$d['wbs']]);
+            $id = DB::insert('documents', ['project_id' => $d['pid'], 'wbs_code' => $w['code'], 'category' => in_array($w['evidence_type'], ['paper', 'procurement', 'inspection'], true) ? $w['evidence_type'] : 'paper',
+                'title' => $title, 'status' => 'draft', 'created_by' => $this->user['id'], 'created_at' => now_utc()]);
+            AuditLog::write('document.create', 'document', $id, ['wbs' => $w['code'], 'title' => $title, 'via' => $this->bot->platform], (int)$this->user['id']);
+            return $this->openDoc($chat, $id);
+        }
+        if ($st === 'ap_files') {
+            $doc = DB::one('SELECT * FROM documents WHERE id = ?', [$d['doc']]);
+            if (!$doc) { $this->go($chat, null); return false; }
+            $rev = \App\Services\DocumentService::draftRevision($doc);
+            $pct = latin_digits(preg_replace('/[^\d۰-۹.]/u', '', $text));
+            if (preg_match('/(پیشرفت|درصد|٪|%)/u', $text) && is_numeric($pct)) {
+                DB::update('document_revisions', ['claimed_progress' => max(0, min(100, (float)$pct))], 'id = ?', [$rev['id']]);
+                $this->say($chat, 'درصد پیشرفت ادعایی ' . fa_digits($pct) . '٪ ثبت شد.');
+            } elseif ($text !== '') {
+                DB::update('document_revisions', ['note' => mb_substr(trim(($rev['note'] ? $rev['note'] . "\n" : '') . $text), 0, 3000)], 'id = ?', [$rev['id']]);
+                $this->say($chat, 'توضیح به مدرک افزوده شد.');
+            }
+            return true;
+        }
+        if ($st === 'ap_info' && $text !== '') {
+            $this->projectItem($chat, (int)$d['pid'], 'text', null, null, mb_substr($text, 0, 4000));
+            return true;
+        }
+        return false;
+    }
+
+    private function startFlow(string $chat, string $next): bool
+    {
+        $ps = $this->myProjects();
+        if (!$ps) { $this->go($chat, null); $this->say($chat, 'نیروگاهی به حساب شما متصل نیست؛ با مشاور تماس بگیرید.'); return true; }
+        if (count($ps) === 1) return $this->afterProject($chat, $next, $ps[0]);
+        $out = "کدام نیروگاه؟ شماره را بفرستید:\n";
+        foreach ($ps as $i => $p) $out .= fa_digits($i + 1) . '. ' . $p['name'] . "\n";
+        $this->go($chat, 'ap_project', ['next' => $next]);
+        $this->say($chat, $out);
+        return true;
+    }
+
+    private function afterProject(string $chat, string $next, array $p): bool
+    {
+        if ($next === 'info') {
+            $this->go($chat, 'ap_info', ['pid' => (int)$p['id']]);
+            $this->say($chat, "«{$p['name']}»\nعکس، فیلم، صدا یا متن درباره وضعیت پروژه بفرستید. همه موقت هستند تا مشاور بازبینی کند.\nدر پایان «❌ پایان ارسال» را بزنید.");
+            return true;
+        }
+        $docs = DB::all('SELECT id, title, mdl_code, wbs_code, status FROM documents WHERE project_id = ? AND status IN ("planned","draft","revise","approved_comments") ORDER BY wbs_code, mdl_code, id LIMIT 60', [$p['id']]);
+        $out = "«{$p['name']}» — شماره مدرک را بفرستید:\n۰. ➕ مدرک جدید\n";
+        foreach ($docs as $i => $x) {
+            $out .= fa_digits($i + 1) . '. ' . $x['wbs_code'] . ' ' . $x['title'] . ($x['mdl_code'] ? ' (' . $x['mdl_code'] . ')' : '') . ' — ' . (\App\Services\DocumentService::STATUSES[$x['status']] ?? $x['status']) . "\n";
+        }
+        $this->go($chat, 'ap_doc', ['pid' => (int)$p['id'], 'docs' => array_map('intval', array_column($docs, 'id'))]);
+        $this->say($chat, $out);
+        return true;
+    }
+
+    private function askWbs(string $chat, int $pid): bool
+    {
+        $ws = DB::all('SELECT code, title FROM wbs_items WHERE is_leaf = 1 AND evidence_type IN ("paper","procurement","design") ORDER BY sort_order');
+        $out = "مدرک مربوط به کدام بند است؟ شماره را بفرستید:\n";
+        foreach ($ws as $i => $w) $out .= fa_digits($i + 1) . '. ' . $w['code'] . ' ' . $w['title'] . "\n";
+        $this->go($chat, 'ap_wbs', ['pid' => $pid, 'wbs' => array_column($ws, 'code')]);
+        $this->say($chat, $out);
+        return true;
+    }
+
+    private function openDoc(string $chat, int $docId): bool
+    {
+        $doc = DB::one('SELECT * FROM documents WHERE id = ?', [$docId]);
+        if (!$doc || !\App\Core\Auth::canViewProject((int)$doc['project_id'])) { $this->go($chat, null); $this->say($chat, 'مدرک پیدا نشد.'); return true; }
+        $this->go($chat, 'ap_files', ['doc' => $docId]);
+        $this->say($chat, "مدرک: {$doc['title']}\nفایل‌ها را بفرستید" . ($doc['category'] === 'design' ? ' (فایل اصلی مثل dwg/docx و PDF هر دو لازم است)' : '') . '.'
+            . "\nبرای ثبت درصد پیشرفت بنویسید: «پیشرفت ۴۰». هر متن دیگر توضیح مدرک ثبت می‌شود.\nدر پایان «📤 ارسال برای بررسی» را بزنید.");
+        return true;
+    }
+
+    private function submitDoc(string $chat): void
+    {
+        $d = $this->data();
+        $doc = isset($d['doc']) ? DB::one('SELECT * FROM documents WHERE id = ?', [$d['doc']]) : null;
+        if (!$doc || ($this->state['state'] ?? '') !== 'ap_files') { $this->say($chat, 'ابتدا «📄 ارسال مدرک» را بزنید و مدرک را انتخاب کنید.'); return; }
+        $rev = \App\Services\DocumentService::draftRevision($doc);
+        if ($p = \App\Services\DocumentService::submitProblems($doc, $rev)) { $this->say($chat, "هنوز قابل ارسال نیست:\n- " . implode("\n- ", $p)); return; }
+        \App\Services\DocumentService::submit($doc, $rev, null);
+        AuditLog::write('document.submit_bot', 'document', (int)$doc['id'], ['platform' => $this->bot->platform, 'chat' => $chat], (int)$this->user['id']);
+        $this->go($chat, null);
+        $this->say($chat, "مدرک «{$doc['title']}» برای بررسی ارسال شد ✔\nتا بازبینی مشاور، ثبت آن موقت است. نتیجه را در سایت می‌بینید.");
+    }
+
+    private function applicantFile(string $chat, string $type, array $file, string $caption, bool $isDoc): void
+    {
+        $st = (string)($this->state['state'] ?? '');
+        if (!in_array($st, ['ap_files', 'ap_info'], true)) {
+            $this->say($chat, 'ابتدا «📄 ارسال مدرک» یا «🖼 عکس و اطلاعات پروژه» را بزنید و سپس فایل را بفرستید.');
+            return;
+        }
+        if (($file['file_size'] ?? 0) > 50 * 1024 * 1024) { $this->say($chat, 'حجم فایل بیش از ۵۰ مگابایت است.'); return; }
+        $tmp = $this->bot->download((string)$file['file_id']);
+        if (!$tmp) { $this->say($chat, 'دریافت فایل ناموفق بود؛ دوباره بفرستید.'); return; }
+        $ext = match ($type) { 'photo' => 'jpg', 'video' => 'mp4', 'audio' => 'ogg', default => 'bin' };
+        $name = (string)($file['file_name'] ?? ($type . '-' . date('Ymd-His') . '.' . $ext));
+        $d = $this->data();
+        try {
+            if ($st === 'ap_files') {
+                $doc = DB::one('SELECT * FROM documents WHERE id = ?', [$d['doc']]);
+                $rev = \App\Services\DocumentService::draftRevision($doc);
+                $isPdf = strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'pdf';
+                $kind = $isPdf ? 'pdf' : ($doc['category'] === 'design' && $isDoc ? 'native' : 'attachment');
+                $s = \App\Services\FileStore::storeFile($tmp, $name, 'documents/p' . $doc['project_id']);
+                DB::insert('document_files', ['revision_id' => $rev['id'], 'kind' => $kind, 'original_name' => $s['name'], 'stored_path' => $s['path'],
+                    'size' => $s['size'], 'mime' => $s['mime'], 'sha256' => $s['sha256'], 'uploaded_by' => $this->user['id'], 'created_at' => now_utc()]);
+                AuditLog::write('document.file', 'document', (int)$doc['id'], ['rev' => (int)$rev['rev_no'], 'kind' => $kind, 'name' => $s['name'], 'sha256' => $s['sha256'], 'via' => $this->bot->platform], (int)$this->user['id']);
+                if ($caption !== '') DB::update('document_revisions', ['note' => mb_substr(trim(($rev['note'] ? $rev['note'] . "\n" : '') . $caption), 0, 3000)], 'id = ?', [$rev['id']]);
+                $this->say($chat, 'فایل «' . $s['name'] . '» ثبت شد ✔ (' . ['pdf' => 'PDF', 'native' => 'فایل اصلی', 'attachment' => 'پیوست'][$kind] . ")\nفایل دیگر بفرستید یا «📤 ارسال برای بررسی» را بزنید.");
+            } else {
+                if ($type === 'file') { @unlink($tmp); $this->say($chat, 'برای فایل‌هایی مثل PDF از «📄 ارسال مدرک» استفاده کنید.'); return; }
+                $this->projectItem($chat, (int)$d['pid'], $type, $tmp, $name, $caption !== '' ? $caption : null);
+            }
+        } catch (\Throwable $e) {
+            @unlink($tmp);
+            $this->say($chat, 'ثبت نشد: ' . $e->getMessage());
+        }
+    }
+
+    /** A photo/video/audio/text about the project from the applicant: kept pending until the consultant reviews it. */
+    private function projectItem(string $chat, int $pid, string $type, ?string $tmp, ?string $name, ?string $text): void
+    {
+        $pseudo = ['id' => null, 'project_id' => $pid, 'status' => 'quarantined', 'inside' => 0, 'last_loc_at' => null, 'last_lat' => null, 'last_lng' => null];
+        $pre = $type === 'photo' && !empty($this->user['photos_prestamped']);
+        $r = VS::addMedia($pseudo, (int)$this->user['id'], $type, $tmp, $name, $text, null, null, $this->bot->platform, null, $pre);
+        DB::update('visit_media', ['quarantine' => 'pending', 'quarantine_reason' => 'ارسال متقاضی؛ موقت تا بازبینی مشاور'], 'id = ?', [$r['id']]);
+        $this->say($chat, VS::MEDIA_LABELS[$type] . ' ثبت شد ✔ (موقت تا بازبینی مشاور)');
     }
 }

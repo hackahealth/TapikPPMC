@@ -70,6 +70,11 @@
           if (j.ok) { const li = document.createElement('li'); li.className = 'list-group-item'; li.textContent = type + ' · ' + (j.utm || '') + (j.quarantine === 'pending' ? ' · قرنطینه' : ' · ثبت'); document.getElementById('mediaList').prepend(li); }
         } catch (e) { say('ارسال ناموفق: ' + e.message, 'text-danger'); }
       }
+      const cs = document.getElementById('capStamped');
+      if (cs) cs.addEventListener('change', async function (e) {
+        for (const f of Array.from(e.target.files)) await upload('photo', f, f.name, { client_stamped: '1' });
+        e.target.value = '';
+      });
       document.getElementById('capPhoto').addEventListener('change', function (e) {
         const f = e.target.files[0]; if (f) upload('photo', f, f.name); e.target.value = '';
       });
