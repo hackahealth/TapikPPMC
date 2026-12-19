@@ -117,4 +117,48 @@
     d.edit.toolbar.buttons.edit = 'ویرایش محدوده'; d.edit.toolbar.buttons.remove = 'حذف محدوده';
     d.edit.toolbar.actions.save.text = 'ذخیره'; d.edit.toolbar.actions.cancel.text = 'انصراف'; d.edit.toolbar.actions.clearAll.text = 'حذف همه';
   })();
+
+  // Photo/video lightbox: <a data-gallery="group" data-type="photo|video" data-caption="…" href="…">
+  (function () {
+    let box, items = [], i = 0;
+    function build() {
+      box = document.createElement('div');
+      box.className = 'lightbox';
+      box.innerHTML = '<button type="button" class="lb-close" aria-label="بستن">×</button><button type="button" class="lb-prev" aria-label="قبلی">‹</button>' +
+        '<div class="lb-stage"></div><button type="button" class="lb-next" aria-label="بعدی">›</button><div class="lb-cap"></div>';
+      document.body.appendChild(box);
+      box.querySelector('.lb-close').onclick = close;
+      box.querySelector('.lb-prev').onclick = function () { show(i - 1); };
+      box.querySelector('.lb-next').onclick = function () { show(i + 1); };
+      box.addEventListener('click', function (e) { if (e.target === box || e.target.classList.contains('lb-stage')) close(); });
+      document.addEventListener('keydown', function (e) {
+        if (!box.classList.contains('open')) return;
+        if (e.key === 'Escape') close();
+        else if (e.key === 'ArrowLeft') show(i + 1);
+        else if (e.key === 'ArrowRight') show(i - 1);
+      });
+    }
+    function show(n) {
+      i = (n + items.length) % items.length;
+      const a = items[i], st = box.querySelector('.lb-stage');
+      st.innerHTML = '';
+      const el = document.createElement(a.dataset.type === 'video' ? 'video' : 'img');
+      el.src = a.getAttribute('href');
+      if (a.dataset.type === 'video') { el.controls = true; el.autoplay = true; el.playsInline = true; }
+      st.appendChild(el);
+      box.querySelector('.lb-cap').textContent = (a.dataset.caption || '') + '  (' + (i + 1) + '/' + items.length + ')';
+      box.querySelector('.lb-prev').style.display = box.querySelector('.lb-next').style.display = items.length > 1 ? '' : 'none';
+    }
+    function close() { box.classList.remove('open'); box.querySelector('.lb-stage').innerHTML = ''; document.body.style.overflow = ''; }
+    document.addEventListener('click', function (e) {
+      const a = e.target.closest('a[data-gallery]');
+      if (!a || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      if (!box) build();
+      items = Array.from(document.querySelectorAll('a[data-gallery="' + a.dataset.gallery + '"]'));
+      box.classList.add('open');
+      document.body.style.overflow = 'hidden';
+      show(items.indexOf(a));
+    });
+  })();
 })();

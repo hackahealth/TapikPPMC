@@ -54,9 +54,9 @@ final class SettingsController
             }
         }
         $text = ['bale_bot_username', 'telegram_bot_username', 'bale_api_base', 'telegram_api_base', 'telegram_webhook_relay', 'worker_url',
-            'ai_provider', 'ai_model', 'cdse_client_id', 'cdse_proxy', 'visit_daily_capacity', 'holidays', 'report_preparer', 'report_approver', 'report_font'];
-        $secret = ['bale_token', 'telegram_token', 'worker_secret', 'ai_key', 'cdse_client_secret'];
-        $flags = ['otp_required', 'telegram_via_worker', 'ai_via_worker', 'cdse_via_worker', 'visit_auto'];
+            'ai_provider', 'ai_model', 'cdse_client_id', 'cdse_proxy', 'visit_daily_capacity', 'holidays', 'report_preparer', 'report_approver', 'report_font', 'audio_ai_model'];
+        $secret = ['bale_token', 'telegram_token', 'worker_secret', 'ai_key', 'cdse_client_secret', 'audio_ai_key'];
+        $flags = ['otp_required', 'telegram_via_worker', 'ai_via_worker', 'cdse_via_worker', 'visit_auto', 'audio_auto_report'];
         foreach ($text as $k) {
             $v = trim((string)post($k, ''));
             if (in_array($k, ['visit_daily_capacity'], true)) $v = latin_digits($v);
@@ -71,9 +71,10 @@ final class SettingsController
         if (isset($_POST['_flags'])) {
             foreach ($flags as $k) {
                 $v = post($k) ? '1' : '0';
-                if ($v !== (string)Settings::get($k, $k === 'otp_required' || $k === 'visit_auto' ? '1' : '0')) { Settings::set($k, $v); $changed[] = $k; }
+                if ($v !== (string)Settings::get($k, in_array($k, ['otp_required', 'visit_auto', 'audio_auto_report'], true) ? '1' : '0')) { Settings::set($k, $v); $changed[] = $k; }
             }
         }
+        if (array_intersect(['audio_ai_key', 'audio_ai_model'], $changed)) Settings::set('audio_model_auto_at', null);
         if (array_intersect(['ai_provider', 'ai_key'], $changed)) {
             Settings::set('ai_model_auto_anthropic_at', null);
             Settings::set('ai_model_auto_gemini_at', null);

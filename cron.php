@@ -91,6 +91,18 @@ $run('backup', fn() => App\Services\BackupService::cron() ?? 'skipped');
 // 7) daily check for a new release on GitHub (notify only; install needs admin approval)
 $run('update check', fn() => App\Services\Updater::cron() ?? 'skipped');
 
+// 8) voice reports of inspectors → draft written visit report (Gemini), a few per run
+if (App\Services\AudioReport::autoEnabled()) {
+    $run('audio reports', function () {
+        $n = 0;
+        foreach (DB::all('SELECT id FROM visit_media WHERE type = "audio" AND visit_id IS NOT NULL AND ai_status IS NULL AND stored_path IS NOT NULL AND created_at > ? ORDER BY id LIMIT 4',
+                         [gmdate('Y-m-d H:i:s', time() - 3 * 86400)]) as $m) {
+            try { App\Services\AudioReport::process((int)$m['id']); $n++; } catch (Throwable $e) { error_log('audio report ' . $m['id'] . ': ' . $e->getMessage()); }
+        }
+        return $n;
+    });
+}
+
 Settings::set('cron_last_run', now_utc());
 echo implode("\n", $out), "\n";
 flock($fh, LOCK_UN);

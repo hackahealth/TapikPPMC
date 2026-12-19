@@ -4,6 +4,7 @@
   'progress' => ['گزارش پیشرفت و اسناد', 'projects/' . $p['id'] . '/progress'],
   'schedule' => ['برنامه زمان‌بندی و انحراف', 'projects/' . $p['id'] . '/schedule'],
   'visits' => ['بازدیدها', 'projects/' . $p['id'] . '/visits'],
+  'gallery' => ['گالری عکس و فیلم', 'projects/' . $p['id'] . '/gallery'],
   'satellite' => ['تصاویر ماهواره‌ای', 'projects/' . $p['id'] . '/satellite'],
   'reports' => ['گزارش‌ها', 'reports?project=' . $p['id']],
 ]; ?>

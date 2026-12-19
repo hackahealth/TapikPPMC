@@ -70,7 +70,12 @@ $appUrl = rtrim((string)App\Core\Config::get('app.url'), '/'); ?>
       <div class="col-md-7"><label class="form-label">مدل</label><?= $txt('ai_model', 'خالی = انتخاب خودکار جدیدترین مدل') ?></div>
       <div class="col-md-5 d-flex align-items-end"><?= $flag('ai_via_worker', 'از طریق Worker') ?></div></div>
       <button class="btn btn-sm btn-outline-primary mt-2" form="aiTest">آزمون اتصال و فهرست مدل‌ها</button>
-      <div class="form-text">متن تولیدشده فقط پیش‌نویس است و تا تأیید مدیر منتشر نمی‌شود.</div></div></div>
+      <div class="form-text">متن تولیدشده فقط پیش‌نویس است و تا تأیید مدیر منتشر نمی‌شود.</div>
+      <hr class="my-2"><div class="fw-bold mb-1">گزارش صوتی ← گزارش نوشتاری (Gemini)</div><div class="row g-2">
+      <div class="col-md-7"><label class="form-label">کلید Gemini برای تحلیل صدا</label><?= $sec('audio_ai_key') ?></div>
+      <div class="col-md-5"><label class="form-label">مدل</label><?= $txt('audio_ai_model', 'خالی = خودکار (flash)') ?></div>
+      <div class="col-12"><?= $flag('audio_auto_report', 'صدای بازرس (سایت، ربات، اپ) خودکار به گزارش تبدیل شود', '1') ?></div></div>
+      <div class="form-text">API کلاود صدا نمی‌پذیرد؛ برای صدا کلید Gemini لازم است (اگر سرویس بالا Gemini باشد همان کلید کافی است). متن و گزارش به‌صورت پیش‌نویس در بازدید ثبت می‌شود و تا تأیید شما موقت است.</div></div></div>
     <div class="card mb-3" id="reports"><div class="card-header">گزارش</div><div class="card-body small"><div class="row g-2">
       <div class="col-md-6"><label class="form-label">نام تهیه‌کننده در امضا</label><input name="report_preparer" class="form-control form-control-sm" value="<?= e(Settings::get('report_preparer')) ?>" placeholder="خالی = کاربر سازنده"></div>
       <div class="col-md-6"><label class="form-label">نام تأییدکننده در امضا</label><input name="report_approver" class="form-control form-control-sm" value="<?= e(Settings::get('report_approver')) ?>" placeholder="یعقوب طیبی"></div>
