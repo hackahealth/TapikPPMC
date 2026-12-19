@@ -99,14 +99,15 @@ final class VisitService
         }
         $utm = ($lat !== null && $lng !== null) ? Utm::label($lat, $lng) : null;
         $stamped = $clientStamped;
-        if ($type === 'photo' && $tmpPath) {
+        // photos that already carry the date/UTM watermark of the camera app are kept as they are
+        if ($type === 'photo' && $tmpPath && !$clientStamped) {
             $now = date('Y-m-d H:i:s');
             $lines = [
                 $project['code'] . '  |  ' . Jalali::format($now, 'Y/m/d H:i:s') . '  (' . date('Y-m-d') . ')',
                 'UTM ' . ($utm ?? 'NO LOCATION') . ($lat !== null ? sprintf('  |  %.6f, %.6f', $lat, $lng) : ''),
                 ($inside ? 'INSIDE SITE' : 'OUTSIDE / UNVERIFIED') . '  |  Inspector #' . $userId . '  |  ' . strtoupper($source),
             ];
-            $stamped = ImageStamp::stamp($tmpPath, $lines, (int)($exif['orientation'] ?? 1)) || $stamped;
+            $stamped = ImageStamp::stamp($tmpPath, $lines, (int)($exif['orientation'] ?? 1));
             if ($stamped) $origName = preg_replace('/\.\w+$/', '', (string)$origName) . '.jpg';
         }
         $stored = null;
@@ -129,12 +130,14 @@ final class VisitService
 
     public const PHOTO_EXT = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
     public const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', '3gp', 'mkv', 'avi'];
+    public const AUDIO_EXT = ['ogg', 'oga', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'flac', 'amr', 'weba'];
 
-    /** photo|video from file name / MIME, or null when neither. */
+    /** photo|video|audio from file name / MIME, or null when none. */
     public static function mediaKind(string $name, string $mime = ''): ?string
     {
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if (in_array($ext, self::PHOTO_EXT, true) || str_starts_with($mime, 'image/')) return 'photo';
+        if (in_array($ext, self::AUDIO_EXT, true) || str_starts_with($mime, 'audio/')) return 'audio';
         if (in_array($ext, self::VIDEO_EXT, true) || str_starts_with($mime, 'video/')) return 'video';
         return null;
     }
@@ -150,14 +153,15 @@ final class VisitService
      * Same evidence rules as field uploads: stamped with date/UTM, hashed, quarantined unless location is verified.
      * An admin's own upload is approved at once (the admin is the one who would approve it).
      */
-    public static function attach(array $visit, int $userId, string $tmp, string $name, ?string $caption, ?float $lat, ?float $lng, ?string $wbs, string $source, ?string $kind = null): array
+    public static function attach(array $visit, int $userId, string $tmp, string $name, ?string $caption, ?float $lat, ?float $lng, ?string $wbs, string $source, ?string $kind = null, bool $prestamped = false): array
     {
         $mime = function_exists('mime_content_type') ? (string)@mime_content_type($tmp) : '';
-        $kind = in_array($kind, ['photo', 'video'], true) ? $kind : self::mediaKind($name, $mime);
-        if (!$kind) throw new \RuntimeException('فقط عکس یا فیلم پذیرفته می‌شود: ' . $name);
+        $kind = in_array($kind, ['photo', 'video', 'audio'], true) ? $kind : self::mediaKind($name, $mime);
+        if (!$kind) throw new \RuntimeException('فقط عکس، فیلم یا صدا پذیرفته می‌شود: ' . $name);
         $caption = $caption !== null && trim($caption) !== '' ? mb_substr(trim($caption), 0, 2000) : null;
-        $r = self::addMedia($visit, $userId, $kind, $tmp, $name, $caption, $lat, $lng, $source, $wbs ?: null);
-        if ($r['quarantine'] === 'pending' && \App\Core\Auth::is('admin')) {
+        $r = self::addMedia($visit, $userId, $kind, $tmp, $name, $caption, $lat, $lng, $source, $wbs ?: null, $prestamped && $kind === 'photo');
+        // the admin's own upload in the panel is his own review; anything via API/AI or others waits for him
+        if ($r['quarantine'] === 'pending' && $source === 'web' && \App\Core\Auth::is('admin')) {
             DB::update('visit_media', ['quarantine' => 'approved', 'decided_by' => $userId, 'decided_at' => now_utc()], 'id = ?', [$r['id']]);
             AuditLog::write('media.approve', 'media', (int)$r['id'], ['note' => 'auto: uploaded by admin', 'reasons' => $r['reasons']], $userId);
             $r['quarantine'] = 'approved';
@@ -177,10 +181,10 @@ final class VisitService
             $w .= ' AND (m.quarantine IN ("none","approved") OR m.user_id = ?)';
             $params[] = (int)\App\Core\Auth::id();
         }
-        if (\App\Core\Auth::is('applicant')) $w .= ' AND v.status = "approved"';
+        if (\App\Core\Auth::is('applicant')) $w .= ' AND (v.status = "approved" OR (m.visit_id IS NULL AND m.user_id = ' . (int)\App\Core\Auth::id() . '))';
         return DB::all("SELECT m.*, v.checkin_at, v.status AS visit_status, u.full_name AS uploader, iu.full_name AS inspector
                         FROM visit_media m LEFT JOIN visits v ON v.id = m.visit_id JOIN users u ON u.id = m.user_id LEFT JOIN users iu ON iu.id = v.inspector_id
-                        WHERE $w ORDER BY v.checkin_at DESC, m.visit_id DESC, m.id", $params);
+                        WHERE $w ORDER BY m.visit_id IS NULL, v.checkin_at DESC, m.visit_id DESC, m.id DESC", $params);
     }
 
     /**
@@ -200,6 +204,9 @@ final class VisitService
             'inside' => $g['inside'] ? 1 : 0, 'distance_m' => $g['distance'], 'checkout_at' => trim($at),
             'summary' => $summary !== '' ? $summary : null, 'status' => 'submitted', 'created_at' => now_utc(),
         ]);
+        foreach (DB::all('SELECT c.* FROM checklist_items c WHERE c.is_active = 1 ORDER BY c.wbs_code, c.sort_order') as $c) {
+            DB::insert('visit_checks', ['visit_id' => $id, 'checklist_item_id' => $c['id'], 'wbs_code' => $c['wbs_code'], 'text' => $c['text']]);
+        }
         AuditLog::write('visit.recorded', 'visit', $id, ['project' => $project['code'], 'date' => $date, 'lat' => $given ? $lat : null, 'lng' => $given ? $lng : null, 'source' => $source]);
         return $id;
     }

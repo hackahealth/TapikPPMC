@@ -91,14 +91,16 @@ const TOOLS = [
     call: (a, api) => { const { project_id, ...b } = a; return api('POST', '/projects/' + enc(project_id) + '/visits', b); },
   },
   {
-    name: 'upload_visit_media', description: 'بارگذاری عکس یا فیلم (مثلاً ساخته یا انتخاب‌شده توسط هوش مصنوعی) در گالری یک بازدید. یکی از data_base64 یا url لازم است. تاریخ و UTM روی عکس درج و هش ثبت می‌شود. حداکثر ۲۵ مگابایت. نیاز به دسترسی نوشتن.',
+    name: 'upload_visit_media', description: 'بارگذاری عکس، فیلم یا گزارش صوتی (مثلاً ساخته یا انتخاب‌شده توسط هوش مصنوعی) در گالری یک بازدید. یکی از data_base64 یا url لازم است. تاریخ و UTM روی عکس درج و هش ثبت می‌شود. حداکثر ۲۵ مگابایت. نیاز به دسترسی نوشتن.',
     inputSchema: {
       type: 'object',
       properties: {
         visit_id: { type: 'integer' }, filename: { type: 'string', description: 'نام فایل با پسوند، مثل site.jpg یا walk.mp4' },
         data_base64: { type: 'string', description: 'محتوای فایل به base64 (یا data URL)' }, url: { type: 'string', description: 'آدرس https فایل؛ Worker آن را دریافت می‌کند' },
-        type: { type: 'string', enum: ['photo', 'video'] }, caption: { type: 'string', description: 'شرح عکس/فیلم' }, wbs: { type: 'string', description: 'کد بند WBS' },
+        type: { type: 'string', enum: ['photo', 'video', 'audio'] }, caption: { type: 'string', description: 'شرح عکس/فیلم/صدا' }, wbs: { type: 'string', description: 'کد بند WBS' },
         lat: { type: 'number' }, lng: { type: 'number' },
+        already_stamped: { type: 'boolean', description: 'عکس خودش واترمارک تاریخ/UTM دارد؛ واترمارک دوباره زده نشود (پیش‌فرض: تنظیم کاربر)' },
+        audio_report: { type: 'boolean', description: 'برای صدا: بلافاصله با هوش مصنوعی به گزارش بازدید تبدیل شود' },
       },
       required: ['visit_id'],
     },
@@ -113,7 +115,8 @@ const TOOLS = [
         b.data_base64 = b64(buf);
         if (!b.filename) {
           const ct = (r.headers.get('Content-Type') || '').split(';')[0];
-          const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' }[ct];
+          const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
+            'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac', 'audio/mp4': 'm4a', 'audio/webm': 'weba' }[ct];
           b.filename = decodeURIComponent(new URL(url).pathname.split('/').pop() || '') || ('file.' + (ext || 'bin'));
           if (!/\.\w{2,4}$/.test(b.filename) && ext) b.filename += '.' + ext;
         }
@@ -121,6 +124,28 @@ const TOOLS = [
       if (!b.data_base64) throw new Error('data_base64 یا url لازم است.');
       return api('POST', '/visits/' + enc(visit_id) + '/media', b);
     },
+  },
+  {
+    name: 'audio_to_report', description: 'تبدیل گزارش صوتی بازرس (media id از get_visit) به متن کامل و پیش‌نویس گزارش بازدید: خلاصه، نتیجه و درصد پیشرفت بندهای چک‌لیست، مشکلات. با apply=false فقط متن و پیشنهاد برمی‌گردد و چیزی ثبت نمی‌شود. همه‌چیز تا بازبینی مدیر موقت است.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'شناسه فایل صوتی' }, apply: { type: 'boolean', default: true } }, required: ['id'] },
+    call: (a, api) => api('POST', '/media/' + enc(a.id) + '/transcribe', { apply: a.apply !== false }),
+  },
+  {
+    name: 'write_visit_report', description: 'نوشتن گزارش نهایی بازدید (پیش‌نویس تا تأیید مدیر): summary متن گزارش، mode=replace|append، checks=[{wbs, result: ok|nok|na, progress, note}]. فقط از مشاهدات واقعی (متن صدا، عکس‌ها، یادداشت‌ها) استفاده کنید.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer', description: 'شناسه بازدید' }, summary: { type: 'string' }, mode: { type: 'string', enum: ['replace', 'append'] },
+        checks: { type: 'array', items: { type: 'object', properties: { wbs: { type: 'string' }, result: { type: 'string', enum: ['ok', 'nok', 'na'] }, progress: { type: 'number' }, note: { type: 'string' } }, required: ['wbs'] } },
+      },
+      required: ['id'],
+    },
+    call: (a, api) => { const { id, ...b } = a; return api('POST', '/visits/' + enc(id) + '/report', b); },
+  },
+  {
+    name: 'setup_bot', description: 'راه‌اندازی ربات بله یا تلگرام (فقط مدیر): ذخیره توکن و ثبت وب‌هوک سایت. خروجی شامل مشخصات ربات و وضعیت وب‌هوک است.',
+    inputSchema: { type: 'object', properties: { platform: { type: 'string', enum: ['bale', 'telegram'], default: 'bale' }, token: { type: 'string' }, username: { type: 'string' } } },
+    call: (a, api) => api('POST', '/bot/setup', a),
   },
   { name: 'list_warnings', description: 'هشدارهای زودهنگام باز (قرمز/زرد)', inputSchema: { type: 'object', properties: {} }, call: (a, api) => api('GET', '/warnings') },
   {

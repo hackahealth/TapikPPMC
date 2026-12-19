@@ -114,6 +114,7 @@ $r->get('/visits', [VisitController::class, 'index']);
 $r->get('/projects/{id}/visits', [VisitController::class, 'project']);
 $r->get('/projects/{id}/gallery', [VisitController::class, 'gallery']);
 $r->post('/visits/{id}/upload', [VisitController::class, 'upload']);
+$r->post('/media/{id}/transcribe', [VisitController::class, 'transcribe']);
 $r->get('/visits/{id}', [VisitController::class, 'show']);
 $r->post('/visits/{id}/review', [VisitController::class, 'review']);
 $r->get('/minutes/templates', [MinutesController::class, 'templates']);
@@ -181,6 +182,9 @@ $r->get('/api/v1/projects/{id}/gallery', [ApiController::class, 'gallery']);
 $r->get('/api/v1/visits/{id}', [ApiController::class, 'visit']);
 $r->post('/api/v1/visits/{id}/media', [ApiController::class, 'addVisitMedia']);
 $r->get('/api/v1/media/{id}', [ApiController::class, 'mediaFile']);
+$r->post('/api/v1/media/{id}/transcribe', [ApiController::class, 'transcribe']);
+$r->post('/api/v1/visits/{id}/report', [ApiController::class, 'visitReport']);
+$r->post('/api/v1/bot/setup', [ApiController::class, 'botSetup']);
 $r->get('/api/v1/warnings', [ApiController::class, 'warnings']);
 $r->get('/api/v1/forecast', [ApiController::class, 'forecast']);
 $r->get('/api/v1/queue', [ApiController::class, 'queue']);
@@ -231,6 +235,7 @@ $r->post('/log/verify', [LogController::class, 'verify']);
 
 $r->get('/profile', [ProfileController::class, 'show']);
 $r->post('/profile/password', [ProfileController::class, 'password']);
+$r->post('/profile/prefs', [ProfileController::class, 'prefs']);
 $r->post('/profile/tokens', [ProfileController::class, 'createToken']);
 $r->post('/profile/tokens/{id}/revoke', [ProfileController::class, 'revokeToken']);
 

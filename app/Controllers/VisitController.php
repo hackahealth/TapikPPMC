@@ -83,7 +83,7 @@ final class VisitController
         $v = $this->find($id);
         if (!VS::canAddMedia($v)) abort(403);
         $files = $_FILES['files'] ?? null;
-        $ok = 0; $q = 0; $errors = [];
+        $ok = 0; $q = 0; $ai = 0; $errors = [];
         $n = $files ? count((array)$files['name']) : 0;
         for ($i = 0; $i < $n; $i++) {
             $err = (int)$files['error'][$i];
@@ -91,17 +91,47 @@ final class VisitController
             if ($err === UPLOAD_ERR_NO_FILE) continue;
             if ($err !== UPLOAD_ERR_OK) { $errors[] = $name . ': حجم بیش از حد مجاز هاست'; continue; }
             try {
-                $r = VS::attach($v, (int)$u['id'], $files['tmp_name'][$i], $name, (string)post('caption'), null, null, post('wbs_code') ?: null, 'web');
+                $r = VS::attach($v, (int)$u['id'], $files['tmp_name'][$i], $name, (string)post('caption'), null, null, post('wbs_code') ?: null, 'web', null, post('prestamped') === '1');
                 $ok++;
                 if ($r['quarantine'] === 'pending') $q++;
+                if ($r['type'] === 'audio' && post('audio_report') === '1' && \App\Services\AudioReport::configured()) {
+                    try {
+                        @set_time_limit(300);
+                        \App\Services\AudioReport::process((int)$r['id'], (int)$u['id']);
+                        $ai++;
+                    } catch (\Throwable $e) {
+                        $errors[] = $name . ' (تبدیل صدا): ' . $e->getMessage();
+                    }
+                }
             } catch (\Throwable $e) {
                 $errors[] = $name . ': ' . $e->getMessage();
             }
         }
-        if ($ok) flash('success', fa_digits((string)$ok) . ' فایل اضافه شد' . ($q ? '؛ ' . fa_digits((string)$q) . ' مورد تا تأیید مدیر در قرنطینه است.' : '.'));
+        if ($ok) flash('success', fa_digits((string)$ok) . ' فایل اضافه شد' . ($q ? '؛ ' . fa_digits((string)$q) . ' مورد تا تأیید مدیر در قرنطینه است' : '')
+            . ($ai ? '؛ گزارش صوتی به پیش‌نویس گزارش بازدید تبدیل شد' : '') . '.');
+        // remember the watermark choice for this user (used by the bot and the API too)
+        $ps = post('prestamped') === '1' ? 1 : 0;
+        if ($ps !== (int)$u['photos_prestamped']) DB::update('users', ['photos_prestamped' => $ps], 'id = ?', [$u['id']]);
         if ($errors) flash('danger', implode(' — ', $errors));
         if (!$ok && !$errors) flash('warning', 'فایلی انتخاب نشده است.');
         redirect('visits/' . $v['id'] . '#gallery');
+    }
+
+    /** Turn a voice report of a visit into the draft written report (Gemini). */
+    public function transcribe(string $id): void
+    {
+        $u = Auth::require();
+        $m = DB::one('SELECT * FROM visit_media WHERE id = ? AND type = "audio"', [(int)$id]) ?? abort(404);
+        $v = $m['visit_id'] ? $this->find((string)$m['visit_id']) : abort(404);
+        if (!VS::canAddMedia($v)) abort(403);
+        try {
+            @set_time_limit(300);
+            $r = \App\Services\AudioReport::process((int)$m['id'], (int)$u['id']);
+            flash('success', 'متن صدا استخراج شد' . ($r['applied'] ? ' و گزارش بازدید (پیش‌نویس) به‌روز شد.' : '.'));
+        } catch (\Throwable $e) {
+            flash('danger', $e->getMessage());
+        }
+        redirect('visits/' . $v['id']);
     }
 
     public function review(string $id): void

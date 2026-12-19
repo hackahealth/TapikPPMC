@@ -41,6 +41,16 @@ final class ProfileController
         redirect('profile#api');
     }
 
+    public function prefs(): void
+    {
+        $u = Auth::require();
+        $v = post('photos_prestamped') === '1' ? 1 : 0;
+        DB::update('users', ['photos_prestamped' => $v], 'id = ?', [$u['id']]);
+        AuditLog::write('user.prefs', 'user', (int)$u['id'], ['photos_prestamped' => $v], (int)$u['id']);
+        flash('success', 'ذخیره شد.');
+        redirect('profile');
+    }
+
     public function password(): void
     {
         $u = Auth::require();

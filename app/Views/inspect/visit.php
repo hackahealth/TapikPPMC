@@ -13,6 +13,7 @@
   <div class="row g-2">
     <div class="col-6"><label class="btn btn-primary w-100 cap-btn d-flex align-items-center justify-content-center">📷 عکس<input type="file" accept="image/*" capture="environment" id="capPhoto" hidden></label></div>
     <div class="col-6"><button class="btn btn-danger w-100 cap-btn" id="capVideoBtn">🎥 فیلم</button></div>
+    <div class="col-12"><label class="btn btn-outline-primary w-100 d-flex align-items-center justify-content-center">🖼 عکس‌های واترمارک‌دار از گالری (بدون واترمارک دوباره)<input type="file" accept="image/*" multiple id="capStamped" hidden></label></div>
     <div class="col-6"><button class="btn btn-secondary w-100 cap-btn" id="capAudioBtn">🎙 صدا</button></div>
     <div class="col-6"><button class="btn btn-outline-dark w-100 cap-btn" data-bs-toggle="collapse" data-bs-target="#textBox">📝 متن</button></div>
   </div>

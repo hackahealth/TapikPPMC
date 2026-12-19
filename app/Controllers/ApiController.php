@@ -372,6 +372,7 @@ final class ApiController
             'name' => $m['original_name'], 'size' => $m['size'] !== null ? (int)$m['size'] : null, 'sha256' => $m['sha256'], 'taken_at' => $m['taken_at'],
             'utm' => $m['utm'], 'lat' => $m['lat'], 'lng' => $m['lng'], 'wbs' => $m['wbs_code'], 'source' => $m['source'], 'stamped' => (bool)$m['stamped'],
             'quarantine' => $m['quarantine'], 'quarantine_reason' => $m['quarantine_reason'], 'uploader' => $m['uploader'] ?? null,
+            'transcript' => $m['transcript'] ?? null, 'ai_status' => $m['ai_status'] ?? null, 'ai_error' => $m['ai_error'] ?? null,
             'url' => $base . '/media/' . $m['id'], 'api_url' => $base . '/api/v1/media/' . $m['id']];
     }
 
@@ -380,9 +381,12 @@ final class ApiController
     {
         $this->auth();
         $v = $this->visitRow($id);
-        $media = \App\Services\VisitService::gallery((int)$v['project_id'], query('type'), (int)$v['id']);
+        $qf = Auth::is('admin', 'controller') || (int)$v['inspector_id'] === Auth::id() ? '' : ' AND (m.quarantine IN ("none","approved") OR m.user_id = ' . (int)Auth::id() . ')';
+        $tf = in_array(query('type'), ['photo', 'video', 'audio', 'text'], true) ? ' AND m.type = ' . DB::pdo()->quote((string)query('type')) : '';
+        $media = DB::all("SELECT m.*, u.full_name AS uploader FROM visit_media m JOIN users u ON u.id = m.user_id WHERE m.visit_id = ? $qf $tf ORDER BY m.id", [$v['id']]);
         json_out(['visit' => array_intersect_key($v, array_flip(['id', 'project_id', 'code', 'name', 'inspector', 'source', 'checkin_at', 'checkout_at', 'inside', 'distance_m', 'status', 'summary', 'review_note'])),
             'media' => array_map([self::class, 'mediaOut'], $media),
+            'checks' => DB::all('SELECT id, wbs_code AS wbs, text, result, observed_progress AS progress, note FROM visit_checks WHERE visit_id = ? ORDER BY wbs_code, id', [$v['id']]),
             'url' => rtrim((string)Config::get('app.url'), '/') . '/visits/' . $v['id']]);
     }
 
@@ -441,15 +445,79 @@ final class ApiController
         $num = fn($k) => isset($b[$k]) && is_numeric($b[$k]) ? (float)$b[$k] : null;
         try {
             $r = \App\Services\VisitService::attach($v, (int)$u['id'], $tmp, $name, isset($b['caption']) ? (string)$b['caption'] : null,
-                $num('lat'), $num('lng'), isset($b['wbs']) ? (string)$b['wbs'] : null, 'api', isset($b['type']) ? (string)$b['type'] : null);
+                $num('lat'), $num('lng'), isset($b['wbs']) ? (string)$b['wbs'] : null, 'api', isset($b['type']) ? (string)$b['type'] : null,
+                array_key_exists('already_stamped', $b) ? filter_var($b['already_stamped'], FILTER_VALIDATE_BOOLEAN) : (bool)$u['photos_prestamped']);
+            if ($r['type'] === 'audio' && !empty($b['audio_report']) && \App\Services\AudioReport::configured()) {
+                @set_time_limit(300);
+                $r['audio_report'] = \App\Services\AudioReport::process((int)$r['id'], (int)$u['id']);
+            }
         } catch (\Throwable $e) {
             @unlink($tmp);
             json_out(['error' => 'upload_failed', 'message' => $e->getMessage()], 422);
         }
         @unlink($tmp);
         $m = DB::one('SELECT m.*, u.full_name AS uploader FROM visit_media m JOIN users u ON u.id = m.user_id WHERE m.id = ?', [$r['id']]);
-        json_out(['ok' => true, 'media' => self::mediaOut($m), 'reasons' => $r['reasons'],
+        json_out(['ok' => true, 'media' => self::mediaOut($m), 'reasons' => $r['reasons'], 'audio_report' => $r['audio_report'] ?? null,
             'message' => $r['quarantine'] === 'pending' ? 'ثبت شد؛ در قرنطینه تا تأیید مدیر (' . implode('، ', $r['reasons']) . ')' : 'ثبت شد.']);
+    }
+
+    /** Voice report → transcript + draft visit report (Gemini). Body: {apply?: bool (default true)} */
+    public function transcribe(string $id): void
+    {
+        $u = $this->auth('write');
+        $m = DB::one('SELECT * FROM visit_media WHERE id = ? AND type = "audio"', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        $v = $m['visit_id'] ? $this->visitRow((string)$m['visit_id']) : json_out(['error' => 'not_found'], 404);
+        if (!\App\Services\VisitService::canAddMedia($v)) json_out(['error' => 'forbidden'], 403);
+        $b = $this->body();
+        try {
+            @set_time_limit(300);
+            $r = \App\Services\AudioReport::process((int)$m['id'], (int)$u['id'], !array_key_exists('apply', $b) || filter_var($b['apply'], FILTER_VALIDATE_BOOLEAN));
+        } catch (\Throwable $e) {
+            json_out(['error' => 'transcribe_failed', 'message' => $e->getMessage()], 422);
+        }
+        json_out(['ok' => true] + $r);
+    }
+
+    /**
+     * Write the visit report (draft until reviewed). Body: {summary?, mode?: replace|append, checks?: [{wbs, result: ok|nok|na, progress?, note?}]}
+     * Admin, controller, or the visit's inspector; not on approved/rejected visits.
+     */
+    public function visitReport(string $id): void
+    {
+        $u = $this->auth('write');
+        $v = $this->visitRow($id);
+        if (!\App\Services\VisitService::canAddMedia($v)) json_out(['error' => 'forbidden'], 403);
+        if (in_array($v['status'], ['approved', 'rejected'], true)) json_out(['error' => 'not_editable', 'status' => $v['status']], 409);
+        $b = $this->body();
+        $done = [];
+        if (isset($b['summary']) && trim((string)$b['summary']) !== '') {
+            $sum = trim((string)$b['summary']);
+            if (($b['mode'] ?? 'replace') === 'append' && trim((string)$v['summary']) !== '') $sum = trim((string)$v['summary']) . "\n\n" . $sum;
+            DB::update('visits', ['summary' => $sum], 'id = ?', [$v['id']]);
+            $done[] = 'summary';
+        }
+        if (!empty($b['checks']) && is_array($b['checks'])) {
+            $done = array_merge($done, \App\Services\AudioReport::apply($v, ['checks' => $b['checks']]));
+        }
+        AuditLog::write('visit.api_report', 'visit', (int)$v['id'], ['updated' => $done, 'token' => (int)$this->token['id']], (int)$u['id']);
+        $this->visit((string)$v['id']);
+    }
+
+    /** Set up the Bale/Telegram bot (admin): {platform: bale|telegram, token?, username?} → saves and registers the webhook. */
+    public function botSetup(): void
+    {
+        $this->staff('admin');
+        $b = $this->body();
+        $pf = ($b['platform'] ?? 'bale') === 'telegram' ? 'telegram' : 'bale';
+        if (!empty($b['token'])) Settings::set($pf . '_token', trim((string)$b['token']));
+        if (!empty($b['username'])) Settings::set($pf . '_bot_username', ltrim(trim((string)$b['username']), '@'));
+        $bot = \App\Services\Bot\BotClient::for($pf);
+        if (!$bot) json_out(['error' => 'no_token', 'message' => 'توکن ربات ثبت نشده است.'], 400);
+        $me = $bot->call('getMe');
+        $wh = \App\Controllers\BotController::registerWebhook($bot);
+        AuditLog::write('bot.setup', 'settings', null, ['platform' => $pf, 'ok' => $wh['ok'] ?? false, 'via' => 'api']);
+        json_out(['ok' => (bool)($wh['ok'] ?? false), 'platform' => $pf, 'bot' => $me['result'] ?? null, 'webhook' => $wh,
+            'info' => $bot->call('getWebhookInfo')['result'] ?? null]);
     }
 
     /** Record a visit afterwards (write): {date (Gregorian or Jalali), summary?, lat?, lng?, inspector_id?} — admin/controller, or an inspector for himself. */
@@ -679,6 +747,8 @@ final class ApiController
                 '/visits/{id}/media' => ['post' => $post('افزودن عکس/فیلم به بازدید {filename, data_base64, type, caption, wbs, lat, lng} یا multipart file (write)')],
                 '/projects/{id}/visits' => $get('بازدیدها و برنامه بازدید', $idp) + ['post' => $post('ثبت بازدید {date, summary, lat, lng, inspector_id} (write)')],
                 '/projects/{id}/gallery' => $get('گالری عکس و فیلم بازدیدهای نیروگاه', $idp),
+                '/media/{id}/transcribe' => ['post' => $post('تبدیل گزارش صوتی به متن و پیش‌نویس گزارش بازدید {apply} (write)')],
+                '/visits/{id}/report' => ['post' => $post('نوشتن گزارش بازدید {summary, mode, checks:[{wbs,result,progress,note}]} (write)')],
                 '/media/{id}' => $get('فایل عکس/فیلم', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
                 '/media/{id}/decide' => ['post' => $post('تصمیم درباره فایل قرنطینه {decision, note} (write، مدیر)')],
                 '/users' => ['post' => $post('ساخت/ویرایش کاربر {username, full_name, role, mobile, password, project_ids} (write، مدیر)')],

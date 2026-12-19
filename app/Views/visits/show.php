@@ -27,19 +27,27 @@
     <?php else: ?><div class="small text-muted p-2">عکس یا فیلمی ثبت نشده است.</div><?php endif; ?>
     <?php if (VS::canAddMedia($v)): ?>
       <form method="post" action="<?= url('visits/' . $v['id'] . '/upload') ?>" enctype="multipart/form-data" class="border-top mt-2 pt-2 row g-2 align-items-end"><?= Csrf::field() ?>
-        <div class="col-md-5"><label class="form-label small mb-0">افزودن عکس/فیلم (چند فایل)</label><input type="file" name="files[]" multiple accept="image/*,video/*" class="form-control form-control-sm" required></div>
+        <div class="col-md-5"><label class="form-label small mb-0">افزودن عکس، فیلم یا گزارش صوتی (چند فایل)</label><input type="file" name="files[]" multiple accept="image/*,video/*,audio/*,.ogg,.opus,.m4a,.amr" class="form-control form-control-sm" required></div>
         <div class="col-md-4"><label class="form-label small mb-0">شرح</label><input name="caption" maxlength="2000" class="form-control form-control-sm"></div>
         <div class="col-md-2"><label class="form-label small mb-0">بند WBS</label><input name="wbs_code" maxlength="20" dir="ltr" class="form-control form-control-sm"></div>
         <div class="col-md-1"><button class="btn btn-sm btn-primary w-100">ثبت</button></div>
-        <div class="col-12 form-text mt-0">تاریخ و UTM روی عکس درج و هش ثبت می‌شود. فایل‌های بدون موقعیت تأییدشده تا تأیید مدیر در قرنطینه می‌مانند.</div>
+        <div class="col-12 d-flex flex-wrap gap-3 small">
+          <label class="form-check"><input type="checkbox" class="form-check-input" name="prestamped" value="1" <?= !empty(Auth::user()['photos_prestamped']) ? 'checked' : '' ?>> عکس‌ها خودشان واترمارک تاریخ و UTM دارند (واترمارک دوباره زده نشود)</label>
+          <?php if (App\Services\AudioReport::configured()): ?><label class="form-check"><input type="checkbox" class="form-check-input" name="audio_report" value="1" checked> صدا با هوش مصنوعی به گزارش بازدید تبدیل شود</label><?php endif; ?></div>
+        <div class="col-12 form-text mt-0">برای عکس بدون واترمارک، تاریخ و UTM درج می‌شود؛ هش همه فایل‌ها ثبت می‌شود. همه موارد تا بازبینی شما موقت‌اند.</div>
       </form>
     <?php endif; ?>
     </div></div>
   <?php if ($other): ?>
-  <div class="card mb-3"><div class="card-header">صدا و متن (<?= num(count($other)) ?>)</div><div class="card-body"><div class="row g-2">
+  <div class="card mb-3"><div class="card-header">گزارش صوتی و یادداشت‌ها (<?= num(count($other)) ?>)</div><div class="card-body"><div class="row g-2">
   <?php foreach ($other as $m): ?>
     <div class="col-md-6"><div class="border rounded p-2 small h-100 <?= $m['quarantine'] === 'pending' ? 'border-danger' : '' ?>">
       <?php if ($m['type'] === 'audio' && $m['stored_path']): ?><audio src="<?= url('media/' . $m['id']) ?>" controls class="w-100 mb-1"></audio>
+        <?php if ($m['body']): ?><div class="text-muted mb-1"><?= e($m['body']) ?></div><?php endif; ?>
+        <?php if ($m['transcript']): ?><details class="mb-1"><summary>متن صدا (هوش مصنوعی)</summary><div class="p-2 bg-light rounded" style="white-space:pre-line"><?= e($m['transcript']) ?></div></details><?php endif; ?>
+        <?php if ($m['ai_status'] === 'error'): ?><div class="text-danger">خطای تبدیل: <?= e($m['ai_error']) ?></div><?php elseif ($m['ai_status'] === 'running'): ?><div class="text-info">در حال تبدیل…</div><?php endif; ?>
+        <?php if (VS::canAddMedia($v) && App\Services\AudioReport::configured()): ?><form method="post" action="<?= url('media/' . $m['id'] . '/transcribe') ?>" class="mb-1"><?= Csrf::field() ?>
+          <button class="btn btn-sm btn-outline-primary py-0"><?= $m['transcript'] ? 'تبدیل دوباره به گزارش' : 'تبدیل به گزارش با هوش مصنوعی' ?></button></form><?php endif; ?>
       <?php else: ?><div class="p-2 bg-light rounded mb-1" style="white-space:pre-line"><?= e($m['body']) ?></div><?php endif; ?>
       <div><?= VS::MEDIA_LABELS[$m['type']] ?> · <?= jdatetime($m['taken_at']) ?> · <span dir="ltr"><?= e($m['utm'] ?? 'بدون موقعیت') ?></span><?= $m['wbs_code'] ? ' · بند ' . e($m['wbs_code']) : '' ?></div>
       <div class="text-muted">SHA-256: <code dir="ltr"><?= e(substr((string)$m['sha256'], 0, 20)) ?>…</code></div>

@@ -81,9 +81,22 @@ final class BotClient
             $rows[] = [['text' => '📍 ثبت حضور در نیروگاه', 'request_location' => true]];
             $rows[] = [['text' => '📋 چک‌لیست'], ['text' => '🗓 برنامه بازدید']];
             $rows[] = [['text' => '✅ پایان بازدید'], ['text' => '📊 وضعیت پروژه‌ها']];
+        } elseif ($role === 'applicant') {
+            return self::applicantKeyboard('');
         } else {
             $rows[] = [['text' => '📊 وضعیت پروژه‌ها']];
         }
+        return ['keyboard' => $rows, 'resize_keyboard' => true];
+    }
+
+    public static function applicantKeyboard(string $state): array
+    {
+        $rows = match ($state) {
+            'ap_files' => [[['text' => '📤 ارسال برای بررسی']], [['text' => '❌ انصراف']]],
+            'ap_info' => [[['text' => '❌ پایان ارسال']]],
+            'ap_project', 'ap_doc', 'ap_wbs', 'ap_title' => [[['text' => '❌ انصراف']]],
+            default => [[['text' => '📄 ارسال مدرک'], ['text' => '🖼 اطلاعات پروژه']], [['text' => '📊 وضعیت پروژه‌ها']]],
+        };
         return ['keyboard' => $rows, 'resize_keyboard' => true];
     }
 }

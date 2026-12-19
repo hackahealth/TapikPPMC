@@ -1,5 +1,5 @@
 <?php use App\Core\Auth; use App\Core\Csrf; use App\Services\VisitService as VS; ?>
-<h1 class="h4 mb-1">قرنطینه مدارک خارج از محدوده</h1>
+<h1 class="h4 mb-1">قرنطینه و ارسال‌های موقت</h1>
 <p class="text-muted small">مواردی که بازرس خارج از محدوده نیروگاه، بدون موقعیت یا با تاریخ قدیمی فرستاده است. تا تأیید مدیر سامانه در پروفایل پروژه نمایش داده نمی‌شوند. هر مورد جداگانه بررسی شود.</p>
 <div class="row g-3">
 <?php foreach ($items as $m): ?>

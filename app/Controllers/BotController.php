@@ -75,14 +75,22 @@ final class BotController
             flash('danger', 'توکن ربات ثبت نشده است.');
             redirect('settings#bot');
         }
+        $r = self::registerWebhook($bot);
+        flash(($r['ok'] ?? false) ? 'success' : 'danger', ($r['ok'] ?? false) ? 'وب‌هوک ربات ثبت شد.' : 'خطا: ' . ($r['description'] ?? 'نامشخص'));
+        redirect('settings#bot');
+    }
+
+    /** Register this site's webhook for a bot (creates the bot secret if missing). */
+    public static function registerWebhook(BotClient $bot): array
+    {
+        if (!Settings::get('bot_secret')) Settings::set('bot_secret', bin2hex(random_bytes(16)));
+        $pf = $bot->platform;
         $url = rtrim((string)Config::get('app.url'), '/') . '/bot/' . $pf . '/' . Settings::get('bot_secret');
         if ($pf === 'telegram' && ($relay = Settings::get('telegram_webhook_relay'))) {
             $url = rtrim($relay, '/') . '?target=' . rawurlencode($url);
         } elseif ($pf === 'telegram' && \App\Services\Relay::enabled('telegram_via_worker')) {
             $url = \App\Services\Relay::telegramWebhook($url);
         }
-        $r = $bot->setWebhook($url);
-        flash(($r['ok'] ?? false) ? 'success' : 'danger', ($r['ok'] ?? false) ? 'وب‌هوک ربات ثبت شد.' : 'خطا: ' . ($r['description'] ?? 'نامشخص'));
-        redirect('settings#bot');
+        return $bot->setWebhook($url);
     }
 }
