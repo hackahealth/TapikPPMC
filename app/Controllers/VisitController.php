@@ -60,6 +60,50 @@ final class VisitController
         View::render('visits/show', compact('v', 'media', 'checks') + ['title' => 'بازدید ' . $v['code'], 'withMap' => true]);
     }
 
+    /** Photo & video gallery of all visits of a plant. */
+    public function gallery(string $pid): void
+    {
+        Auth::require();
+        $p = DB::one('SELECT * FROM projects WHERE id = ?', [(int)$pid]) ?? abort(404);
+        if (!Auth::canViewProject((int)$p['id'])) abort(403);
+        $type = in_array(query('type'), ['photo', 'video'], true) ? query('type') : null;
+        $groups = [];
+        foreach (VS::gallery((int)$p['id'], $type) as $m) {
+            $k = (int)$m['visit_id'];
+            $groups[$k] ??= ['visit_id' => $k, 'date' => $m['checkin_at'], 'inspector' => $m['inspector'], 'status' => $m['visit_status'], 'media' => []];
+            $groups[$k]['media'][] = $m;
+        }
+        View::render('visits/gallery', ['title' => 'گالری عکس و فیلم: ' . $p['name'], 'p' => $p, 'groups' => $groups, 'type' => $type]);
+    }
+
+    /** Add photos/videos to a visit from the panel (several files at once). */
+    public function upload(string $id): void
+    {
+        $u = Auth::require();
+        $v = $this->find($id);
+        if (!VS::canAddMedia($v)) abort(403);
+        $files = $_FILES['files'] ?? null;
+        $ok = 0; $q = 0; $errors = [];
+        $n = $files ? count((array)$files['name']) : 0;
+        for ($i = 0; $i < $n; $i++) {
+            $err = (int)$files['error'][$i];
+            $name = (string)$files['name'][$i];
+            if ($err === UPLOAD_ERR_NO_FILE) continue;
+            if ($err !== UPLOAD_ERR_OK) { $errors[] = $name . ': حجم بیش از حد مجاز هاست'; continue; }
+            try {
+                $r = VS::attach($v, (int)$u['id'], $files['tmp_name'][$i], $name, (string)post('caption'), null, null, post('wbs_code') ?: null, 'web');
+                $ok++;
+                if ($r['quarantine'] === 'pending') $q++;
+            } catch (\Throwable $e) {
+                $errors[] = $name . ': ' . $e->getMessage();
+            }
+        }
+        if ($ok) flash('success', fa_digits((string)$ok) . ' فایل اضافه شد' . ($q ? '؛ ' . fa_digits((string)$q) . ' مورد تا تأیید مدیر در قرنطینه است.' : '.'));
+        if ($errors) flash('danger', implode(' — ', $errors));
+        if (!$ok && !$errors) flash('warning', 'فایلی انتخاب نشده است.');
+        redirect('visits/' . $v['id'] . '#gallery');
+    }
+
     public function review(string $id): void
     {
         $u = Auth::require('admin', 'controller');

@@ -127,6 +127,83 @@ final class VisitService
         return ['id' => $id, 'quarantine' => $q, 'reasons' => $reasons, 'utm' => $utm, 'inside' => $inside];
     }
 
+    public const PHOTO_EXT = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'];
+    public const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', '3gp', 'mkv', 'avi'];
+
+    /** photo|video from file name / MIME, or null when neither. */
+    public static function mediaKind(string $name, string $mime = ''): ?string
+    {
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (in_array($ext, self::PHOTO_EXT, true) || str_starts_with($mime, 'image/')) return 'photo';
+        if (in_array($ext, self::VIDEO_EXT, true) || str_starts_with($mime, 'video/')) return 'video';
+        return null;
+    }
+
+    /** Who may add photos/videos to a visit after the fact (panel or API): admin, controller, or the visit's own inspector. */
+    public static function canAddMedia(array $visit): bool
+    {
+        return \App\Core\Auth::is('admin', 'controller') || (int)$visit['inspector_id'] === \App\Core\Auth::id();
+    }
+
+    /**
+     * Add a photo/video to an existing visit from the panel or the API/MCP (e.g. a file made or picked by an AI model).
+     * Same evidence rules as field uploads: stamped with date/UTM, hashed, quarantined unless location is verified.
+     * An admin's own upload is approved at once (the admin is the one who would approve it).
+     */
+    public static function attach(array $visit, int $userId, string $tmp, string $name, ?string $caption, ?float $lat, ?float $lng, ?string $wbs, string $source, ?string $kind = null): array
+    {
+        $mime = function_exists('mime_content_type') ? (string)@mime_content_type($tmp) : '';
+        $kind = in_array($kind, ['photo', 'video'], true) ? $kind : self::mediaKind($name, $mime);
+        if (!$kind) throw new \RuntimeException('فقط عکس یا فیلم پذیرفته می‌شود: ' . $name);
+        $caption = $caption !== null && trim($caption) !== '' ? mb_substr(trim($caption), 0, 2000) : null;
+        $r = self::addMedia($visit, $userId, $kind, $tmp, $name, $caption, $lat, $lng, $source, $wbs ?: null);
+        if ($r['quarantine'] === 'pending' && \App\Core\Auth::is('admin')) {
+            DB::update('visit_media', ['quarantine' => 'approved', 'decided_by' => $userId, 'decided_at' => now_utc()], 'id = ?', [$r['id']]);
+            AuditLog::write('media.approve', 'media', (int)$r['id'], ['note' => 'auto: uploaded by admin', 'reasons' => $r['reasons']], $userId);
+            $r['quarantine'] = 'approved';
+        }
+        return $r + ['type' => $kind];
+    }
+
+    /** Photos/videos of a project visible to the current user, newest visit first. */
+    public static function gallery(int $projectId, ?string $type = null, ?int $visitId = null): array
+    {
+        $staff = \App\Core\Auth::is('admin', 'controller');
+        $w = 'm.project_id = ? AND m.type IN ("photo","video") AND m.stored_path IS NOT NULL';
+        $params = [$projectId];
+        if (in_array($type, ['photo', 'video'], true)) { $w .= ' AND m.type = ?'; $params[] = $type; }
+        if ($visitId) { $w .= ' AND m.visit_id = ?'; $params[] = $visitId; }
+        if (!$staff) {
+            $w .= ' AND (m.quarantine IN ("none","approved") OR m.user_id = ?)';
+            $params[] = (int)\App\Core\Auth::id();
+        }
+        if (\App\Core\Auth::is('applicant')) $w .= ' AND v.status = "approved"';
+        return DB::all("SELECT m.*, v.checkin_at, v.status AS visit_status, u.full_name AS uploader, iu.full_name AS inspector
+                        FROM visit_media m LEFT JOIN visits v ON v.id = m.visit_id JOIN users u ON u.id = m.user_id LEFT JOIN users iu ON iu.id = v.inspector_id
+                        WHERE $w ORDER BY v.checkin_at DESC, m.visit_id DESC, m.id", $params);
+    }
+
+    /**
+     * A visit recorded afterwards (panel/API) with no live check-in: location is the one given, else the plant's;
+     * presence is not verified, so its files stay in quarantine until an admin approves them.
+     */
+    public static function createRecorded(array $project, int $inspectorId, string $date, ?float $lat, ?float $lng, string $summary, string $source): int
+    {
+        $given = $lat !== null && $lng !== null;
+        $lat ??= $project['lat'] !== null ? (float)$project['lat'] : 0.0;
+        $lng ??= $project['lng'] !== null ? (float)$project['lng'] : 0.0;
+        $g = $given ? Geo::check($project, $lat, $lng) : ['inside' => false, 'distance' => null];
+        $at = $date . ' ' . (strlen($date) === 10 ? '09:00:00' : '');
+        $id = DB::insert('visits', [
+            'project_id' => $project['id'], 'inspector_id' => $inspectorId, 'source' => $source,
+            'checkin_at' => trim($at), 'checkin_lat' => $lat, 'checkin_lng' => $lng, 'checkin_accuracy' => null,
+            'inside' => $g['inside'] ? 1 : 0, 'distance_m' => $g['distance'], 'checkout_at' => trim($at),
+            'summary' => $summary !== '' ? $summary : null, 'status' => 'submitted', 'created_at' => now_utc(),
+        ]);
+        AuditLog::write('visit.recorded', 'visit', $id, ['project' => $project['code'], 'date' => $date, 'lat' => $given ? $lat : null, 'lng' => $given ? $lng : null, 'source' => $source]);
+        return $id;
+    }
+
     public static function submit(array $visit, string $summary): void
     {
         $status = $visit['status'] === 'quarantined' ? 'quarantined' : 'submitted';

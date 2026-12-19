@@ -354,6 +354,123 @@ final class ApiController
         json_out(['ok' => true]);
     }
 
+    // ---------- visit gallery: photos & videos ----------
+
+    private function visitRow(string $id): array
+    {
+        $v = DB::one('SELECT v.*, p.code, p.name, u.full_name AS inspector FROM visits v JOIN projects p ON p.id = v.project_id JOIN users u ON u.id = v.inspector_id WHERE v.id = ?', [(int)$id])
+            ?? json_out(['error' => 'not_found'], 404);
+        if (!Auth::canViewProject((int)$v['project_id']) && (int)$v['inspector_id'] !== Auth::id()) json_out(['error' => 'forbidden'], 403);
+        if (Auth::is('applicant') && $v['status'] !== 'approved') json_out(['error' => 'forbidden'], 403);
+        return $v;
+    }
+
+    private static function mediaOut(array $m): array
+    {
+        $base = rtrim((string)Config::get('app.url'), '/');
+        return ['id' => (int)$m['id'], 'visit_id' => $m['visit_id'] !== null ? (int)$m['visit_id'] : null, 'type' => $m['type'], 'caption' => $m['body'],
+            'name' => $m['original_name'], 'size' => $m['size'] !== null ? (int)$m['size'] : null, 'sha256' => $m['sha256'], 'taken_at' => $m['taken_at'],
+            'utm' => $m['utm'], 'lat' => $m['lat'], 'lng' => $m['lng'], 'wbs' => $m['wbs_code'], 'source' => $m['source'], 'stamped' => (bool)$m['stamped'],
+            'quarantine' => $m['quarantine'], 'quarantine_reason' => $m['quarantine_reason'], 'uploader' => $m['uploader'] ?? null,
+            'url' => $base . '/media/' . $m['id'], 'api_url' => $base . '/api/v1/media/' . $m['id']];
+    }
+
+    /** One visit with its checklist and photos/videos. */
+    public function visit(string $id): void
+    {
+        $this->auth();
+        $v = $this->visitRow($id);
+        $media = \App\Services\VisitService::gallery((int)$v['project_id'], query('type'), (int)$v['id']);
+        json_out(['visit' => array_intersect_key($v, array_flip(['id', 'project_id', 'code', 'name', 'inspector', 'source', 'checkin_at', 'checkout_at', 'inside', 'distance_m', 'status', 'summary', 'review_note'])),
+            'media' => array_map([self::class, 'mediaOut'], $media),
+            'url' => rtrim((string)Config::get('app.url'), '/') . '/visits/' . $v['id']]);
+    }
+
+    /** Photo/video gallery of a plant, grouped by visit. Query: type=photo|video */
+    public function gallery(string $id): void
+    {
+        $this->auth();
+        $p = $this->project($id);
+        $groups = [];
+        foreach (\App\Services\VisitService::gallery((int)$p['id'], query('type')) as $m) {
+            $k = (int)$m['visit_id'];
+            $groups[$k] ??= ['visit_id' => $k ?: null, 'date' => $m['checkin_at'], 'inspector' => $m['inspector'], 'status' => $m['visit_status'], 'media' => []];
+            $groups[$k]['media'][] = self::mediaOut($m);
+        }
+        json_out(['project_id' => (int)$p['id'], 'code' => $p['code'], 'visits' => array_values($groups),
+            'url' => rtrim((string)Config::get('app.url'), '/') . '/projects/' . $p['id'] . '/gallery']);
+    }
+
+    /** Raw file of a photo/video (same visibility rules as the panel). */
+    public function mediaFile(string $id): void
+    {
+        $this->auth();
+        $m = DB::one('SELECT m.*, v.status AS visit_status FROM visit_media m LEFT JOIN visits v ON v.id = m.visit_id WHERE m.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        $own = (int)$m['user_id'] === Auth::id();
+        if (!$own && !Auth::canViewProject((int)$m['project_id'])) json_out(['error' => 'forbidden'], 403);
+        if (!$own && !Auth::is('admin', 'controller') && !in_array($m['quarantine'], ['none', 'approved'], true)) json_out(['error' => 'forbidden'], 403);
+        if (!$own && Auth::is('applicant') && $m['visit_status'] !== 'approved') json_out(['error' => 'forbidden'], 403);
+        if (!$m['stored_path']) json_out(['error' => 'no_file'], 404);
+        \App\Services\FileStore::send($m['stored_path'], $m['original_name'] ?: 'media', $m['sha256'], true);
+    }
+
+    /**
+     * Add a photo or video to a visit (write). Body JSON: {filename, data_base64, type?:photo|video, caption?, wbs?, lat?, lng?}
+     * or multipart with "file". Admin, controller, or the visit's inspector.
+     */
+    public function addVisitMedia(string $id): void
+    {
+        $u = $this->auth('write');
+        $v = $this->visitRow($id);
+        if (!\App\Services\VisitService::canAddMedia($v)) json_out(['error' => 'forbidden', 'message' => 'فقط مدیر، کنترل پروژه یا بازرس همین بازدید می‌تواند فایل اضافه کند.'], 403);
+        $b = $this->body();
+        $tmp = tempnam(APP_ROOT . '/storage/tmp', 'api');
+        $name = '';
+        if (!empty($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
+            move_uploaded_file($_FILES['file']['tmp_name'], $tmp);
+            $name = (string)$_FILES['file']['name'];
+        } else {
+            $data = (string)($b['data_base64'] ?? '');
+            if (str_starts_with($data, 'data:')) $data = substr($data, (int)strpos($data, ',') + 1);
+            $bytes = base64_decode(preg_replace('/\s+/', '', $data), true);
+            if ($bytes === false || $bytes === '') { @unlink($tmp); json_out(['error' => 'bad_request', 'message' => 'data_base64 خالی یا نامعتبر است.'], 400); }
+            file_put_contents($tmp, $bytes);
+            $name = (string)($b['filename'] ?? '');
+        }
+        if ($name === '') $name = 'ai-' . gmdate('Ymd-His') . (($b['type'] ?? '') === 'video' ? '.mp4' : '.jpg');
+        $num = fn($k) => isset($b[$k]) && is_numeric($b[$k]) ? (float)$b[$k] : null;
+        try {
+            $r = \App\Services\VisitService::attach($v, (int)$u['id'], $tmp, $name, isset($b['caption']) ? (string)$b['caption'] : null,
+                $num('lat'), $num('lng'), isset($b['wbs']) ? (string)$b['wbs'] : null, 'api', isset($b['type']) ? (string)$b['type'] : null);
+        } catch (\Throwable $e) {
+            @unlink($tmp);
+            json_out(['error' => 'upload_failed', 'message' => $e->getMessage()], 422);
+        }
+        @unlink($tmp);
+        $m = DB::one('SELECT m.*, u.full_name AS uploader FROM visit_media m JOIN users u ON u.id = m.user_id WHERE m.id = ?', [$r['id']]);
+        json_out(['ok' => true, 'media' => self::mediaOut($m), 'reasons' => $r['reasons'],
+            'message' => $r['quarantine'] === 'pending' ? 'ثبت شد؛ در قرنطینه تا تأیید مدیر (' . implode('، ', $r['reasons']) . ')' : 'ثبت شد.']);
+    }
+
+    /** Record a visit afterwards (write): {date (Gregorian or Jalali), summary?, lat?, lng?, inspector_id?} — admin/controller, or an inspector for himself. */
+    public function createVisit(string $id): void
+    {
+        $u = $this->auth('write');
+        if (!Auth::is('admin', 'controller', 'inspector')) json_out(['error' => 'forbidden'], 403);
+        $p = $this->project($id);
+        $b = $this->body();
+        $date = trim((string)($b['date'] ?? ''));
+        $date = $date === '' ? date('Y-m-d') : (preg_match('/^(19|20)\d{2}-\d{2}-\d{2}$/', $date) ? $date : Jalali::parse(latin_digits($date)));
+        if (!$date) json_out(['error' => 'bad_date'], 400);
+        $insp = (int)$u['id'];
+        if (!empty($b['inspector_id']) && Auth::is('admin', 'controller')) {
+            $insp = (int)(DB::value('SELECT id FROM users WHERE id = ? AND is_active = 1', [(int)$b['inspector_id']]) ?: $insp);
+        }
+        $num = fn($k) => isset($b[$k]) && is_numeric($b[$k]) ? (float)$b[$k] : null;
+        $vid = \App\Services\VisitService::createRecorded($p, $insp, $date, $num('lat'), $num('lng'), trim((string)($b['summary'] ?? '')), 'api');
+        $this->visit((string)$vid);
+    }
+
     /** Create or update a user. Body: {username, full_name, role, mobile?, organization?, password?, is_active?, project_ids?:[...]} — admin only. */
     public function upsertUser(): void
     {
@@ -544,7 +661,6 @@ final class ApiController
                 '/projects/{id}' => $get('خلاصه نیروگاه', $idp),
                 '/projects/{id}/progress' => $get('پیشرفت بندهای WBS', $idp),
                 '/projects/{id}/documents' => $get('مدارک نیروگاه', $idp),
-                '/projects/{id}/visits' => $get('بازدیدها و برنامه بازدید', $idp),
                 '/warnings' => $get('هشدارهای باز'),
                 '/forecast' => $get('پیش‌بینی مگاوات بهره‌برداری', [['name' => 'months', 'in' => 'query', 'schema' => ['type' => 'integer']]]),
                 '/queue' => $get('کارهای در انتظار بررسی'),
@@ -559,6 +675,11 @@ final class ApiController
                 '/documents/{id}/review' => ['post' => $post('بررسی مدرک {code:A|B|C|D, note, approved_progress} (write)')],
                 '/schedules/{id}/review' => ['post' => $post('تأیید/رد برنامه {decision:approve|reject, note} (write)')],
                 '/visits/{id}/review' => ['post' => $post('تأیید/رد بازدید {decision, note} (write)')],
+                '/visits/{id}' => $get('بازدید با عکس‌ها و فیلم‌ها', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
+                '/visits/{id}/media' => ['post' => $post('افزودن عکس/فیلم به بازدید {filename, data_base64, type, caption, wbs, lat, lng} یا multipart file (write)')],
+                '/projects/{id}/visits' => $get('بازدیدها و برنامه بازدید', $idp) + ['post' => $post('ثبت بازدید {date, summary, lat, lng, inspector_id} (write)')],
+                '/projects/{id}/gallery' => $get('گالری عکس و فیلم بازدیدهای نیروگاه', $idp),
+                '/media/{id}' => $get('فایل عکس/فیلم', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
                 '/media/{id}/decide' => ['post' => $post('تصمیم درباره فایل قرنطینه {decision, note} (write، مدیر)')],
                 '/users' => ['post' => $post('ساخت/ویرایش کاربر {username, full_name, role, mobile, password, project_ids} (write، مدیر)')],
                 '/reports/{id}/sections' => ['post' => ['summary' => 'نوشتن بخش‌های متنی گزارش پیش‌نویس (write)', 'parameters' => [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]],

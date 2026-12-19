@@ -29,8 +29,13 @@ wrangler deploy
 - هدر: `Authorization: Bearer <توکن API>`
 - برای کلاینت‌هایی که هدر نمی‌پذیرند (Custom Connector در Claude.ai): `https://<worker>/mcp/<توکن API>` — این آدرس مانند رمز است؛ آن را جایی منتشر نکنید و در صورت افشا توکن را در «حساب کاربری» باطل کنید.
 
-ابزارها: `whoami`، `list_projects`، `get_project`، `get_progress`، `get_documents`، `get_visits`، `list_warnings`، `get_forecast`، `get_queue`، `list_reports`، `get_report`، `create_report`، `write_report_sections`.
+ابزارها: `whoami`، `list_projects`، `get_project`، `get_progress`، `get_documents`، `get_visits`، `get_visit`، `get_project_gallery`، `view_visit_media` (عکس را به خود مدل نشان می‌دهد)، `list_warnings`، `get_forecast`، `get_queue`، `list_reports`، `get_report`، `create_report`، `write_report_sections`.
 
-ابزارهای نوشتن (توکن با دسترسی «نوشتن»): `upsert_projects` (ورود/ویرایش گروهی نیروگاه‌ها)، `set_project_wbs_dates`، `upsert_user` (فقط مدیر)، `list_pending`، `get_progress_report`، `review_progress_report`، `review_document`، `review_schedule`، `review_visit`، `decide_quarantine_media`، `list_users`، `delete_user`، `delete_project`، `get_settings`، `update_settings`، `check_update`، `apply_update`، `reset_data` (مدیریتی: فقط مدیر). هر تصمیم با نام صاحب توکن در گزارش فعالیت‌ها ثبت می‌شود.
+ابزارهای نوشتن (توکن با دسترسی «نوشتن»): `upsert_projects` (ورود/ویرایش گروهی نیروگاه‌ها)، `set_project_wbs_dates`، `upsert_user` (فقط مدیر)، `list_pending`، `get_progress_report`، `review_progress_report`، `review_document`، `review_schedule`، `review_visit`، `create_visit`، `upload_visit_media` (عکس/فیلم با base64 یا url، حداکثر ۲۵ مگابایت)، `decide_quarantine_media`، `list_users`، `delete_user`، `delete_project`، `get_settings`، `update_settings`، `check_update`، `apply_update`، `reset_data` (مدیریتی: فقط مدیر). هر تصمیم با نام صاحب توکن در گزارش فعالیت‌ها ثبت می‌شود.
 
 توکن با دسترسی «نوشتن» فقط برای مدیر و کارشناس کنترل پروژه ساخته می‌شود؛ گزارشی که از طریق MCP نوشته شود همچنان باید در سایت بازبینی، تأیید و منتشر شود.
+
+### گالری عکس و فیلم بازدیدها (2.2.0)
+- مدل هوش مصنوعی با `upload_visit_media` عکس یا فیلم را به گالری یک بازدید اضافه می‌کند؛ اگر بازدیدی نیست، اول `create_visit`.
+- روی عکس تاریخ و UTM درج و هش ثبت می‌شود. فایلِ بدون موقعیت تأییدشده تا تأیید مدیر در قرنطینه است؛ بارگذاری با توکن مدیر خودکار تأیید می‌شود.
+- حجم مجاز به `upload_max_filesize` و `post_max_size` هاست هم بستگی دارد (base64 حدود ۳۳٪ بزرگ‌تر از فایل است).
