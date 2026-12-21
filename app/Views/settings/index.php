@@ -15,6 +15,36 @@
   </div>
   <div class="col-lg-6" id="sms">
     <div class="card mb-3"><div class="card-header">پنل پیامک</div><div class="card-body">
+      <?php if (in_array('smsir', [Settings::get('sms_driver'), Settings::get('sms_backup_driver')], true)): ?>
+      <div class="d-flex align-items-center flex-wrap gap-2 bg-light rounded p-2 mb-3">
+        <span>اعتبار باقی‌مانده SMS.ir</span>
+        <strong id="smsCredit" role="status" aria-live="polite">در حال استعلام…</strong>
+        <button type="button" class="btn btn-sm btn-outline-primary ms-auto" id="refreshSmsCredit"
+                data-url="<?= e(url('settings/sms-credit')) ?>">به‌روزرسانی</button>
+      </div>
+      <script>
+      (() => {
+        const button = document.getElementById('refreshSmsCredit');
+        const output = document.getElementById('smsCredit');
+        async function refresh() {
+          button.disabled = true;
+          output.textContent = 'در حال استعلام…';
+          try {
+            const response = await fetch(button.dataset.url, {cache: 'no-store', redirect: 'error'});
+            const data = await response.json();
+            if (!response.ok || !data.ok || !Number.isFinite(data.credit)) throw new Error();
+            output.textContent = data.credit.toLocaleString('fa-IR', {maximumFractionDigits: 10}) + ' واحد';
+          } catch {
+            output.textContent = 'استعلام ناموفق بود. دوباره تلاش کنید.';
+          } finally {
+            button.disabled = false;
+          }
+        }
+        button.addEventListener('click', refresh);
+        refresh();
+      })();
+      </script>
+      <?php endif; ?>
       <div class="row g-2 mb-3">
         <div class="col-md-6"><label class="form-label">پنل فعال</label><select name="sms_driver" class="form-select form-select-sm"><option value="">— غیرفعال —</option>
           <?php foreach (SmsManager::DRIVERS as $k => $c): ?><option value="<?= $k ?>" <?= Settings::get('sms_driver') === $k ? 'selected' : '' ?>><?= e($c::label()) ?></option><?php endforeach; ?></select></div>

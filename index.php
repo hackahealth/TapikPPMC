@@ -222,6 +222,7 @@ $r->post('/users/{id}', [UserController::class, 'update']);
 
 $r->get('/settings', [SettingsController::class, 'index']);
 $r->post('/settings', [SettingsController::class, 'save']);
+$r->get('/settings/sms-credit', [SettingsController::class, 'smsCredit']);
 $r->post('/settings/sms-test', [SettingsController::class, 'smsTest']);
 $r->post('/settings/ai-test', [SettingsController::class, 'aiTest']);
 
