@@ -4,11 +4,9 @@ name = "tapikppmc-relay"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 
-[vars]
-# آدرس سایت روی هاست ایرانی (بدون / انتهایی)
-ORIGIN = "https://example.ir"
+# Preserve ORIGIN and other dashboard variables on every deployment.
+keep_vars = true
 
-# هر ۱۵ دقیقه cron.php سایت را فراخوانی می‌کند (اگر کرون DirectAdmin در دسترس نیست)
 [triggers]
 crons = ["*/15 * * * *"]
 

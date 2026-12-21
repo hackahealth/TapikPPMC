@@ -14,7 +14,7 @@
 cd worker
 npm i -g wrangler          # یا npx wrangler
 wrangler login
-# در wrangler.toml مقدار ORIGIN را آدرس سایت بگذارید
+# در داشبورد Worker متغیر ORIGIN را به آدرس سایت تنظیم کنید
 wrangler secret put RELAY_SECRET   # یک رمز طولانی تصادفی
 wrangler secret put CRON_TOKEN     # مقدار cron.token از فایل config.php سایت (اختیاری)
 wrangler deploy
@@ -60,3 +60,19 @@ wrangler deploy
 | ai_models | مدل فعلی و فهرست مدل‌های در دسترس |
 
 برای ارسال، تغییر تنظیمات پیامک و ساخت پشتیبان، فقط با درخواست صریح کاربر مقدار `confirm: true` بفرستید. در API از `POST /api/v1/admin/actions` با نام ابزار در `action` استفاده کنید. در Worker قدیمی فقط برای عملیات پیامک و فقط از نسخه سایت ۲.۲.۲ به بعد، می‌توان از `update_settings` با ورودی `{"settings":{"sms_action":{"action":"sms_status"}}}` استفاده کرد. این درخواست به عنوان تنظیم ذخیره نمی‌شود. نتیجه پذیرش پیام با تحویل به گوشی تفاوت دارد.
+
+## انتشار خودکار از GitHub با Workers Builds
+
+این اتصال یک بار در حساب Cloudflare انجام می‌شود. از بخش Workers & Pages سرویس فعلی را انتخاب کنید. نام آن باید با name در wrangler.toml یکسان باشد. قبل از اتصال، در Settings → Variables and Secrets بررسی کنید ORIGIN آدرس واقعی سایت با https باشد و RELAY_SECRET و در صورت استفاده CRON_TOKEN در همان سرویس ثبت شده باشند. مقادیری که فقط داخل کد قدیمی داشبورد نوشته شده‌اند با استقرار مجدد از بین می‌روند. زمان‌بندی مخزن هر ۱۵ دقیقه است.
+
+در Settings → Builds مخزن hackahealth/TapikPPMC را به همین سرویس متصل کنید. دسترسی GitHub را به همین مخزن محدود کنید.
+
+| گزینه | مقدار |
+|---|---|
+| Production branch | main |
+| Root directory | worker |
+| Build command | node test.mjs |
+| Deploy command | npx wrangler@4 deploy --keep-vars |
+| Non-production branch builds | خاموش |
+
+برای محدود کردن اجرا به پوشه Worker، مسیر watch را نسبت به ریشه مخزن روی worker/* و worker/**/* قرار دهید. آزمون به index.php در ریشه مخزن هم نیاز دارد. قبل از اولین انتشار، نسخه متناظر سایت را نصب کنید یا برای ابزارهای جدید تا نصب سایت منتظر بمانید. پس از انتشار، نسخه و origin را در /health و ابزارها را با tools/list بررسی کنید. اگر کلاینت فهرست را ذخیره کرده است، آن را تازه کنید. برای بازگشت از بخش Deployments نسخه قبلی را انتخاب کنید.
