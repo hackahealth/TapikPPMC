@@ -651,23 +651,13 @@ final class ApiController
     {
         $admin = $this->staff('admin');
         $in = (array)($this->body()['settings'] ?? []);
-        // Explicit, non-persistent self-test for admin clients using the settings API.
-        if (array_key_exists('sms_test_otp_self', $in)) {
-            if ($in !== ['sms_test_otp_self' => true] || Settings::get('sms_driver') !== 'smsir') {
-                json_out(['ok' => false, 'error' => 'invalid_sms_test'], 400);
+        // Compatibility with already deployed Workers. Commands never become settings.
+        if (array_key_exists('sms_test_otp_self', $in) || array_key_exists('sms_action', $in)) {
+            $args = $in === ['sms_test_otp_self'=>true] ? ['action'=>'sms_test_otp','confirm'=>true] : ($in['sms_action'] ?? null);
+            if (count($in) !== 1 || !is_array($args) || !is_string($args['action'] ?? null) || !str_starts_with($args['action'], 'sms_')) {
+                json_out(['ok'=>false,'error'=>'invalid_sms_action'], 400);
             }
-            $to = normalize_mobile($admin['mobile']);
-            if (!preg_match('/^09[0-9]{9}$/D', $to)) {
-                json_out(['ok' => false, 'error' => 'invalid_admin_mobile'], 400);
-            }
-            if (DB::value('SELECT COUNT(*) FROM sms_log WHERE created_at > ? AND purpose = ? AND recipients = ?',
-                [gmdate('Y-m-d H:i:s', time() - 60), 'otp_test', $to])) {
-                json_out(['ok' => false, 'error' => 'retry_later'], 429);
-            }
-            $code = (string)random_int(100000, 999999);
-            $result = \App\Sms\SmsManager::send($to, "کد آزمایشی: $code", 'otp_test', $code);
-            AuditLog::write('sms.test', 'settings', null, ['via' => 'api', 'ok' => $result['ok']]);
-            json_out($result);
+            $this->runConnectorAction($admin, $args);
         }
         $done = [];
         $bad = [];
@@ -678,6 +668,21 @@ final class ApiController
         }
         AuditLog::write('settings.update', 'settings', null, ['keys' => $done, 'via' => 'api']);
         json_out(['ok' => true, 'updated' => $done, 'rejected' => $bad]);
+    }
+
+    public function connectorAdmin(): void
+    {
+        $this->runConnectorAction($this->staff('admin'), $this->body());
+    }
+
+    private function runConnectorAction(array $admin, array $args): never
+    {
+        try {
+            $result = \App\Services\ConnectorAdmin::run($admin, $args);
+        } catch (\Throwable $e) {
+            json_out(['ok'=>false, 'error'=>'connector_action_failed'], 502);
+        }
+        json_out($result);
     }
 
     public function users(): void
@@ -748,6 +753,11 @@ final class ApiController
             'servers' => [['url' => $base]],
             'components' => ['securitySchemes' => ['bearer' => ['type' => 'http', 'scheme' => 'bearer']]], 'security' => [['bearer' => []]],
             'paths' => [
+                '/admin/actions' => ['post' => $post('ابزار مدیریت پیامک، پشتیبان و فعالیت‌ها {action,...} (admin/write)')],
+                '/settings' => $get('تنظیمات پوشیده') + ['post'=>$post('ذخیره تنظیمات مدیر')],
+                '/updates' => $get('نسخه جدید'),
+                '/updates/apply' => ['post'=>$post('نصب نسخه با تأیید مدیر')],
+                '/bot/setup' => ['post'=>$post('تنظیم ربات')],
                 '/me' => $get('کاربر توکن'),
                 '/projects/{id}' => $get('خلاصه نیروگاه', $idp),
                 '/projects/{id}/progress' => $get('پیشرفت بندهای WBS', $idp),
