@@ -16,7 +16,7 @@ final class ProfileController
         $tokens = DB::all('SELECT * FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL ORDER BY id DESC', [$u['id']]);
         $newToken = $_SESSION['new_token'] ?? null;
         unset($_SESSION['new_token']);
-        View::render('profile/show', ['title' => 'حساب کاربری', 'u' => $u, 'tokens' => $tokens, 'newToken' => $newToken, 'botCode' => $_SESSION['bot_code'] ?? null]);
+        View::render('profile/show', ['title' => 'حساب کاربری', 'u' => $u, 'tokens' => $tokens, 'newToken' => $newToken]);
     }
 
     public function createToken(): void

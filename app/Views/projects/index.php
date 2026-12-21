@@ -44,7 +44,7 @@ $sumCap = array_sum(array_column($projects, 'capacity_mw')); $sumOp = array_sum(
       <td class="text-end"><?= num($p['capacity_mw'], (float)$p['capacity_mw'] == floor((float)$p['capacity_mw']) ? 0 : 2) ?></td>
       <td class="text-end"><?= $p['operating_mw'] === null ? '—' : num($p['operating_mw'], (float)$p['operating_mw'] == floor((float)$p['operating_mw']) ? 0 : 2) ?></td>
       <td class="text-truncate" style="max-width:160px" title="<?= e($p['contract_type']) ?>"><?= e($p['contract_type']) ?></td>
-      <td><span class="badge bg-<?= PS::STATUS_COLORS[$p['status']] ?>"><?= e(PS::STATUSES[$p['status']]) ?></span></td>
+      <td><span class="badge bg-<?= PS::STATUS_COLORS[$p['status']] ?>"><?= e(PS::STATUSES[$p['status']]) ?><?= $p['monitoring_paused']?' · خارج از پایش':'' ?></span></td>
       <td><div class="progress" style="height:14px"><div class="progress-bar" style="width:<?= round((float)$p['progress'], 1) ?>%"><?= num($p['progress'], 1) ?>٪</div></div></td>
       <td><?= $p['polygon_geojson'] ? '<span class="text-success" title="محدوده ثبت شده">⬟</span>' : ($p['lat'] ? '<span class="text-primary" title="نقطه ثبت شده">●</span>' : '<span class="text-danger" title="ثبت نشده">✕</span>') ?></td>
     </tr>

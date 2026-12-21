@@ -59,7 +59,7 @@ final class ApiController
 
     private static function pub(array $p): array
     {
-        return array_intersect_key($p, array_flip(['id', 'code', 'row_no', 'name', 'investor', 'permit_no', 'contract_type', 'county', 'location_desc', 'substation', 'voltage_kv',
+        return array_intersect_key($p, array_flip(['id', 'code', 'row_no', 'name', 'investor', 'permit_no', 'contract_type', 'county', 'location_desc', 'monitoring_paused', 'substation', 'voltage_kv',
             'capacity_mw', 'operating_mw', 'connection_permit_validity', 'lat', 'lng', 'area_ha', 'employer_rep_name', 'applicant_rep_name', 'epc_contractor', 'start_date', 'cod_planned', 'status']));
     }
 
@@ -526,6 +526,7 @@ final class ApiController
         $u = $this->auth('write');
         if (!Auth::is('admin', 'controller', 'inspector')) json_out(['error' => 'forbidden'], 403);
         $p = $this->project($id);
+        if (!empty($p['monitoring_paused'])) json_out(['error'=>'monitoring_paused'],422);
         $b = $this->body();
         $date = trim((string)($b['date'] ?? ''));
         $date = $date === '' ? date('Y-m-d') : (preg_match('/^(19|20)\d{2}-\d{2}-\d{2}$/', $date) ? $date : Jalali::parse(latin_digits($date)));
@@ -605,7 +606,7 @@ final class ApiController
         if (($this->body()['confirm'] ?? '') !== 'DELETE-ALL') json_out(['error' => 'confirm_required', 'message' => 'برای حذف همه داده‌ها confirm را برابر DELETE-ALL بفرستید.'], 422);
         $backup = \App\Services\BackupService::run('manual');
         if (empty($backup['ok'])) json_out(['error' => 'backup_failed', 'message' => 'پشتیبان‌گیری پیش از حذف ناموفق بود؛ چیزی حذف نشد: ' . ($backup['error'] ?? '')], 500);
-        $tables = ['progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
+        $tables = ['visit_reminders', 'project_liaisons', 'progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
             'document_comments', 'document_files', 'document_revisions', 'documents', 'schedule_items', 'schedules', 'progress_snapshots', 'warnings', 'forecasts',
             'satellite_images', 'reports', 'project_wbs', 'project_members', 'projects', 'bot_state', 'otp_codes', 'login_attempts'];
         $counts = [];

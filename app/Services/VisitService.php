@@ -13,13 +13,13 @@ final class VisitService
     public const STATUSES = ['open' => 'در حال بازدید', 'submitted' => 'ارسال‌شده، در انتظار تأیید', 'approved' => 'تأییدشده',
         'quarantined' => 'خارج از محدوده (قرنطینه)', 'rejected' => 'ردشده'];
     public const STATUS_COLORS = ['open' => 'info', 'submitted' => 'warning text-dark', 'approved' => 'success', 'quarantined' => 'danger', 'rejected' => 'dark'];
-    public const MEDIA_LABELS = ['photo' => 'عکس', 'video' => 'فیلم', 'audio' => 'صدا', 'text' => 'متن'];
+    public const MEDIA_LABELS = ['photo' => 'عکس', 'video' => 'فیلم', 'audio' => 'صدا', 'text' => 'متن', 'file' => 'پیوست'];
 
     public static function projectsFor(int $inspectorId): array
     {
-        return DB::all("SELECT p.* FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ?
+        return DB::all("SELECT p.* FROM projects p JOIN project_members m ON m.project_id = p.id WHERE p.monitoring_paused=0 AND m.user_id = ?
                         UNION SELECT p.* FROM projects p JOIN visit_plans vp ON vp.project_id = p.id
-                        WHERE vp.inspector_id = ? AND vp.status IN ('approved','draft') AND vp.planned_date BETWEEN ? AND ?
+                        WHERE p.monitoring_paused=0 AND vp.inspector_id = ? AND vp.status IN ('approved','draft') AND vp.planned_date BETWEEN ? AND ?
                         ORDER BY row_no", [$inspectorId, $inspectorId, date('Y-m-d', strtotime('-7 days')), date('Y-m-d', strtotime('+40 days'))]);
     }
 
@@ -42,7 +42,7 @@ final class VisitService
             DB::update('visits', ['checkout_at' => now_utc(), 'status' => $open['status'] === 'open' ? 'submitted' : $open['status']], 'id = ?', [$open['id']]);
         }
         $g = Geo::check($project, $lat, $lng);
-        $plan = DB::one('SELECT id FROM visit_plans WHERE project_id = ? AND inspector_id = ? AND status IN ("approved","draft") ORDER BY ABS(DATEDIFF(planned_date, CURDATE())) LIMIT 1', [$project['id'], $inspectorId]);
+        $plan = DB::one('SELECT id FROM visit_plans WHERE project_id = ? AND inspector_id = ? AND status = "approved" AND planned_date=? AND NOT EXISTS (SELECT 1 FROM visits v WHERE v.plan_id=visit_plans.id AND v.status<>"rejected") ORDER BY id LIMIT 1', [$project['id'], $inspectorId, date('Y-m-d')]);
         $id = DB::insert('visits', [
             'project_id' => $project['id'], 'inspector_id' => $inspectorId, 'plan_id' => $plan['id'] ?? null, 'source' => $source,
             'checkin_at' => now_utc(), 'checkin_lat' => $lat, 'checkin_lng' => $lng, 'checkin_accuracy' => $acc,

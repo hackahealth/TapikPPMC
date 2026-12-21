@@ -212,6 +212,8 @@ final class ProjectController
         $wbs = DB::all('SELECT w.*, pw.weight AS pweight, pw.approved_progress, pw.claimed_progress
                         FROM wbs_items w LEFT JOIN project_wbs pw ON pw.wbs_code = w.code AND pw.project_id = ?
                         ORDER BY w.sort_order', [$p['id']]);
+        $liaison = DB::one('SELECT l.mobile,u.full_name FROM project_liaisons l JOIN users u ON u.id=l.user_id
+            JOIN project_members m ON m.project_id=l.project_id AND m.user_id=l.owner_id WHERE l.project_id=? AND u.mobile=l.mobile AND u.is_active=1',[$p['id']]);
         $members = DB::all('SELECT u.id, u.full_name, u.role, u.mobile, u.organization FROM project_members m
                             JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY u.role, u.full_name', [$p['id']]);
         $allUsers = Auth::canManageProjects()
@@ -220,7 +222,7 @@ final class ProjectController
         $log = DB::all("SELECT a.*, u.full_name FROM activity_log a LEFT JOIN users u ON u.id = a.user_id
                         WHERE a.entity = 'project' AND a.entity_id = ? ORDER BY a.id DESC LIMIT 20", [(string)$p['id']]);
         $progress = ProjectService::progress((int)$p['id']);
-        View::render('projects/show', compact('p', 'wbs', 'members', 'allUsers', 'log', 'progress') + ['title' => $p['name'], 'withMap' => true]);
+        View::render('projects/show', compact('p', 'wbs', 'members', 'liaison', 'allUsers', 'log', 'progress') + ['title' => $p['name'], 'withMap' => true]);
     }
 
     public function create(): void
@@ -305,6 +307,7 @@ final class ProjectController
         } elseif ($id) {
             unset($d['code']);
         }
+        $d['monitoring_paused'] = (int)(bool)post('monitoring_paused');
         return [$d, $errors];
     }
 
@@ -367,6 +370,9 @@ final class ProjectController
             $d['logo_path'] = $logo;
         }
         ProjectService::update((int)$p['id'], $d);
+        if (Auth::is('admin') && post('approve_location')) {
+            ProjectService::approveLocation($this->find($id),(int)Auth::id());
+        }
         flash('success', 'شناسنامه نیروگاه ذخیره شد.');
         redirect('projects/' . $p['id']);
     }

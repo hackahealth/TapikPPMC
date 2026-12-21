@@ -28,14 +28,14 @@
 <?php use App\Core\Settings; $appUrl = rtrim((string)App\Core\Config::get('app.url'), '/'); ?>
 <div class="row g-3 mt-1">
   <div class="col-lg-5" id="bot"><div class="card"><div class="card-header">اتصال به ربات بله / تلگرام</div><div class="card-body small">
-    <div class="mb-2">بله: <?= $u['bale_chat_id'] ? '<span class="text-success">متصل</span>' : '<span class="text-muted">متصل نیست</span>' ?> · تلگرام: <?= $u['telegram_chat_id'] ? '<span class="text-success">متصل</span>' : '<span class="text-muted">متصل نیست</span>' ?></div>
-    <?php if ($botCode): ?>
-      <div class="alert alert-info">کد اتصال (۳۰ دقیقه اعتبار): <b dir="ltr" class="fs-5"><?= e($botCode) ?></b><br>در ربات بفرستید: <code dir="ltr">/start <?= e($botCode) ?></code>
-      <?php foreach (['bale' => ['بله', 'https://ble.ir/'], 'telegram' => ['تلگرام', 'https://t.me/']] as $k => [$l, $base]): if ($un = Settings::get($k . '_bot_username')): ?>
-        <br><a target="_blank" rel="noopener" href="<?= e($base . ltrim($un, '@') . '?start=' . $botCode) ?>">باز کردن ربات <?= $l ?></a><?php endif; endforeach; ?></div>
-    <?php endif; ?>
+    <?php foreach (['bale'=>'بله','telegram'=>'تلگرام'] as $pf=>$title): ?>
+      <span class="badge bg-secondary"><?= $title ?> · <?= $u[$pf.'_blocked']?'مسدود':(\App\Services\Bot\BotAccess::allowed($u,$pf)?'متصل':'نیازمند ورود') ?></span>
+    <?php endforeach; ?>
+    <p>در گفت‌وگوی خصوصی ربات، /start را بفرستید، شماره خود را به اشتراک بگذارید و کد پیامک را در همان ربات وارد کنید.</p>
     <div class="d-flex gap-2 flex-wrap">
-      <form method="post" action="<?= url('profile/bot-code') ?>"><?= Csrf::field() ?><button class="btn btn-sm btn-primary">دریافت کد اتصال</button></form>
+      <?php foreach (['bale'=>'https://ble.ir/','telegram'=>'https://t.me/'] as $pf=>$base): if ($name=\App\Core\Settings::get($pf.'_bot_username')): ?>
+        <a target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm" href="<?= e($base.ltrim($name,'@')) ?>"><?= $pf==='bale'?'بله':'تلگرام' ?></a>
+      <?php endif; endforeach; ?>
       <?php foreach (['bale' => 'بله', 'telegram' => 'تلگرام'] as $k => $l): if ($u[$k . '_chat_id']): ?>
         <form method="post" action="<?= url('profile/bot-unlink') ?>"><?= Csrf::field() ?><input type="hidden" name="platform" value="<?= $k ?>"><button class="btn btn-sm btn-outline-danger">قطع <?= $l ?></button></form>
       <?php endif; endforeach; ?>

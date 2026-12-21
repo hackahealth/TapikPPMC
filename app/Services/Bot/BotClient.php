@@ -76,9 +76,11 @@ final class BotClient
 
     public static function mainKeyboard(string $role): array
     {
-        $rows = [];
+        $rows = [[['text'=>'نیروگاه‌ها'],['text'=>'تقویم بازدید']]];
+        if ($role==='admin') $rows[]=[['text'=>'اعضای ربات']];
         if (in_array($role, ['inspector', 'admin', 'controller'], true)) {
             $rows[] = [['text' => '📍 ثبت حضور در نیروگاه', 'request_location' => true]];
+            $rows[] = [['text'=>'صورت‌جلسه بازدید']];
             $rows[] = [['text' => '📋 چک‌لیست'], ['text' => '🗓 برنامه بازدید']];
             $rows[] = [['text' => '✅ پایان بازدید'], ['text' => '📊 وضعیت پروژه‌ها']];
         } elseif ($role === 'applicant') {
@@ -92,10 +94,10 @@ final class BotClient
     public static function applicantKeyboard(string $state): array
     {
         $rows = match ($state) {
-            'ap_files' => [[['text' => '📤 ارسال برای بررسی']], [['text' => '❌ انصراف']]],
-            'ap_info' => [[['text' => '❌ پایان ارسال']]],
+            'ap_files' => [[['text' => '📤 ارسال برای بررسی']], [['text' => '❌ انصراف'],['text'=>'نیروگاه‌ها']]],
+            'ap_info' => [[['text' => '❌ پایان ارسال'],['text'=>'نیروگاه‌ها']]],
             'ap_project', 'ap_doc', 'ap_wbs', 'ap_title' => [[['text' => '❌ انصراف']]],
-            default => [[['text' => '📄 ارسال مدرک'], ['text' => '🖼 اطلاعات پروژه']], [['text' => '📊 وضعیت پروژه‌ها']]],
+            default => [[['text'=>'نیروگاه‌ها'],['text'=>'تقویم بازدید']],[['text' => '📄 ارسال مدرک'], ['text' => '🖼 اطلاعات پروژه']], [['text' => '📊 وضعیت پروژه‌ها']]],
         };
         return ['keyboard' => $rows, 'resize_keyboard' => true];
     }

@@ -52,7 +52,7 @@ $field = function (string $label, $value, bool $ltr = false) {
     </div></div></div>
   </div>
   <div class="col-xl-5">
-    <div class="card h-100"><div class="card-header d-flex justify-content-between"><span>موقعیت و محدوده</span>
+    <div class="card h-100"><div class="card-header d-flex justify-content-between"><span>موقعیت و محدوده <?= \App\Services\ProjectService::locationLocked($p)?' · قفل شده':'' ?></span>
       <?php if ($utm): ?><span class="small text-muted" dir="ltr">UTM <?= $utm['zone'] . $utm['hemi'] ?> · E <?= number_format($utm['easting'], 0, '.', '') ?> · N <?= number_format($utm['northing'], 0, '.', '') ?></span><?php endif; ?></div>
       <?php if ($p['lat'] !== null): ?>
         <div id="projMap" style="height:340px"></div>
@@ -92,6 +92,9 @@ $field = function (string $label, $value, bool $ltr = false) {
         <?php foreach ($members as $m): ?>
           <li class="list-group-item d-flex justify-content-between"><span><?= e($m['full_name']) ?> <small class="text-muted"><?= e($m['organization']) ?></small></span><span class="badge bg-light text-dark border"><?= e(Auth::ROLES[$m['role']]) ?></span></li>
         <?php endforeach; ?>
+        <?php if ($liaison && Auth::canManageProjects()): ?>
+          <li class="list-group-item">رابط ربات · <?= e($liaison['full_name']) ?> <bdi><?= e($liaison['mobile']) ?></bdi></li>
+        <?php endif; ?>
         <?php if (!$members): ?><li class="list-group-item text-muted">هنوز عضوی تعیین نشده است.</li><?php endif; ?>
       </ul>
       <?php if (Auth::canManageProjects() && $allUsers): ?>

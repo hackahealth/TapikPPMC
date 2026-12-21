@@ -180,7 +180,7 @@ final class ReportService
         $rows = [];
         $tot = ['n' => 0, 'mw' => 0.0, 'op' => 0.0];
         $by = [];
-        foreach (DB::all('SELECT p.*, f.forecast_cod, f.category FROM projects p LEFT JOIN forecasts f ON f.project_id = p.id ORDER BY p.row_no, p.id') as $p) {
+        foreach (DB::all('SELECT p.*, f.forecast_cod, f.category FROM projects p LEFT JOIN forecasts f ON f.project_id = p.id WHERE p.monitoring_paused=0 ORDER BY p.row_no, p.id') as $p) {
             $s = ProgressService::summary((int)$p['id']);
             $rows[] = [$p['code'], $p['investor'], num($p['capacity_mw'], 2), num($p['operating_mw'], 2), ProjectService::STATUSES[$p['status']] ?? $p['status'],
                 num($s['actual'], 1), $s['planned'] === null ? '—' : num($s['planned'], 1), $s['spi'] === null ? '—' : num($s['spi'], 2), $p['forecast_cod'] ? jdate($p['forecast_cod']) : '—'];

@@ -17,7 +17,7 @@ final class Notify
         }
         $sent = false;
         foreach (['bale' => 'bale_chat_id', 'telegram' => 'telegram_chat_id'] as $pf => $col) {
-            if (!empty($u[$col])) {
+            if (!empty($u[$col]) && Bot\BotAccess::allowed($u, $pf)) {
                 try {
                     $sent = Bot\BotClient::for($pf)?->sendMessage($u[$col], $text) || $sent;
                 } catch (\Throwable $e) {

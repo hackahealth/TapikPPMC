@@ -14,6 +14,7 @@ final class DashboardController
     {
         Auth::require();
         [$where, $params] = ProjectController::scopeWhere();
+        $where .= " AND p.monitoring_paused=0";
         $projects = DB::all("SELECT id, code, name, investor, county, capacity_mw, operating_mw, status, lat, lng
                              FROM projects p WHERE $where ORDER BY row_no, id", $params);
 

@@ -11,6 +11,7 @@ use App\Controllers\ApiController;
 use App\Controllers\AuthController;
 use App\Controllers\BackupController;
 use App\Controllers\BotController;
+use App\Controllers\BotPanelController;
 use App\Controllers\DocumentController;
 use App\Controllers\InspectController;
 use App\Controllers\ReportController;
@@ -110,6 +111,9 @@ $r->post('/inspect/visit/{id}/media', [InspectController::class, 'media']);
 $r->post('/inspect/visit/{id}/checks', [InspectController::class, 'checks']);
 $r->post('/inspect/visit/{id}/rep-otp', [InspectController::class, 'repOtp']);
 $r->post('/inspect/visit/{id}/finish', [InspectController::class, 'finish']);
+$r->get('/visit-calendar', [BotPanelController::class, 'calendar']);
+$r->get('/bot-members', [BotPanelController::class, 'members']);
+$r->post('/bot-members', [BotPanelController::class, 'manage']);
 $r->get('/visits', [VisitController::class, 'index']);
 $r->get('/projects/{id}/visits', [VisitController::class, 'project']);
 $r->get('/projects/{id}/gallery', [VisitController::class, 'gallery']);
@@ -157,7 +161,6 @@ $r->get('/reports/{id}/docx', [ReportController::class, 'docx']);
 
 // bots
 $r->post('/bot/{platform}/{secret}', [BotController::class, 'webhook']);
-$r->post('/profile/bot-code', [BotController::class, 'linkCode']);
 $r->post('/profile/bot-unlink', [BotController::class, 'unlink']);
 $r->post('/settings/bot-webhook', [BotController::class, 'setWebhook']);
 

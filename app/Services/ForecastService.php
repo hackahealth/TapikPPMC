@@ -32,7 +32,7 @@ final class ForecastService
     public static function compute(array $p): ?array
     {
         $remaining = max(0, (float)$p['capacity_mw'] - (float)$p['operating_mw']);
-        if ($remaining <= 0.0001 || $p['status'] === 'operating') {
+        if (!empty($p['monitoring_paused']) || $remaining <= 0.0001 || $p['status'] === 'operating') {
             DB::run('DELETE FROM forecasts WHERE project_id = ?', [$p['id']]);
             return null;
         }

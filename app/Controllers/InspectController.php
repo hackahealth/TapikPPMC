@@ -39,7 +39,7 @@ final class InspectController
         $plan = DB::all('SELECT vp.*, p.code, p.name, p.county, p.investor FROM visit_plans vp JOIN projects p ON p.id = vp.project_id
                          WHERE vp.inspector_id = ? AND vp.status IN ("approved","done","missed") AND vp.planned_date >= ? ORDER BY vp.planned_date LIMIT 40',
             [$u['id'], date('Y-m-d', strtotime('-3 days'))]);
-        $projects = Auth::is('inspector') ? VS::projectsFor((int)$u['id']) : DB::all('SELECT * FROM projects ORDER BY row_no');
+        $projects = Auth::is('inspector') ? VS::projectsFor((int)$u['id']) : DB::all('SELECT * FROM projects WHERE monitoring_paused=0 ORDER BY row_no');
         $recent = DB::all('SELECT v.*, p.code, p.name FROM visits v JOIN projects p ON p.id = v.project_id WHERE v.inspector_id = ? ORDER BY v.id DESC LIMIT 10', [$u['id']]);
         View::render('inspect/home', compact('open', 'plan', 'projects', 'recent') + ['title' => 'بازدید میدانی'], 'mobile');
     }
@@ -49,7 +49,7 @@ final class InspectController
         $u = $this->inspector();
         $b = $this->body();
         $p = DB::one('SELECT * FROM projects WHERE id = ?', [(int)($b['project_id'] ?? 0)]);
-        if (!$p) json_out(['ok' => false, 'message' => 'نیروگاه پیدا نشد.'], 404);
+        if (!$p || $p['monitoring_paused']) json_out(['ok' => false, 'message' => 'نیروگاه پیدا نشد.'], 404);
         if (Auth::is('inspector') && !VS::canInspect((int)$u['id'], (int)$p['id'])) json_out(['ok' => false, 'message' => 'این نیروگاه به شما تخصیص داده نشده است.'], 403);
         if (!isset($b['lat'], $b['lng']) || !is_numeric($b['lat']) || !is_numeric($b['lng'])) json_out(['ok' => false, 'message' => 'موقعیت مکانی دریافت نشد. GPS را روشن کنید.'], 422);
         $acc = isset($b['acc']) && is_numeric($b['acc']) ? (float)$b['acc'] : null;

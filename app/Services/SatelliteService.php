@@ -119,7 +119,7 @@ final class SatelliteService
     {
         if (!self::configured()) return [];
         $out = [];
-        $rows = DB::all('SELECT p.* FROM projects p WHERE p.lat IS NOT NULL AND p.status <> "operating"
+        $rows = DB::all('SELECT p.* FROM projects p WHERE p.monitoring_paused=0 AND p.lat IS NOT NULL AND p.status <> "operating"
                          AND NOT EXISTS (SELECT 1 FROM satellite_images s WHERE s.project_id = p.id AND s.source = "sentinel2" AND s.created_at > ?)
                          ORDER BY p.id LIMIT ' . $limit, [gmdate('Y-m-d H:i:s', strtotime('-25 days'))]);
         foreach ($rows as $p) {

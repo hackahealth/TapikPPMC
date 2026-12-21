@@ -211,11 +211,33 @@ final class ProjectService
         return $id;
     }
 
+    public const GEOMETRY = ['lat','lng','polygon_geojson','geofence_margin_m','area_ha'];
+
+    public static function locationLocked(array $p): bool
+    {
+        if (!empty($p['location_approved_at'])) return true;
+        if ($p['lat'] === null && $p['lng'] === null && empty($p['polygon_geojson'])) return false;
+        return (bool)DB::value("SELECT EXISTS(SELECT 1 FROM visits WHERE project_id=? AND (status IN ('approved','submitted') OR checkout_at IS NOT NULL))
+            OR EXISTS(SELECT 1 FROM progress_reports WHERE project_id=? AND status <> 'draft')
+            OR EXISTS(SELECT 1 FROM reports WHERE project_id=? AND status <> 'draft')",array_fill(0,3,$p['id']));
+    }
+
+    public static function approveLocation(array $p,int $uid): bool
+    {
+        if ($p['lat']===null || $p['lng']===null) return false;
+        $ok=DB::update('projects',['location_approved_at'=>now_utc(),'location_approved_by'=>$uid],
+            'id=? AND lat=? AND lng=? AND location_approved_at IS NULL',[$p['id'],$p['lat'],$p['lng']]);
+        if ($ok) AuditLog::write('location.approved','project',$p['id'],['lat'=>$p['lat'],'lng'=>$p['lng']],$uid);
+        return (bool)$ok;
+    }
+
     public static function update(int $id, array $d, bool $log = true): array
     {
         $old = DB::one('SELECT * FROM projects WHERE id = ?', [$id]) ?? [];
         $d = array_intersect_key($d, array_flip(self::dbFields()));
         unset($d['created_at'], $d['created_by']);
+        $geo = array_flip(self::GEOMETRY);
+        if (array_intersect_key($d,$geo) && self::locationLocked($old)) $d=array_diff_key($d,$geo);
         $changes = [];
         foreach ($d as $k => $v) {
             $ov = $old[$k] ?? null;
@@ -225,7 +247,16 @@ final class ProjectService
         }
         if ($changes) {
             $d['updated_at'] = now_utc();
-            DB::update('projects', $d, 'id = ?', [$id]);
+            if (array_intersect_key($changes,$geo)) {
+                if (!DB::update('projects',$d,'id=? AND location_approved_at IS NULL',[$id])) return [];
+            } else {
+                DB::update('projects',array_diff_key($d,$geo),'id = ?',[$id]);
+            }
+            if (!empty($changes['monitoring_paused'][1])) {
+                DB::run("UPDATE visit_plans SET status='cancelled' WHERE project_id=? AND status IN ('approved','draft') AND planned_date>=?",[$id,date('Y-m-d')]);
+                DB::run('UPDATE warnings SET resolved_at=? WHERE project_id=? AND resolved_at IS NULL',[now_utc(),$id]);
+                DB::run('DELETE FROM forecasts WHERE project_id=?',[$id]);
+            }
             if ($log) {
                 AuditLog::write('project.update', 'project', $id, ['changes' => $changes]);
             }
@@ -238,7 +269,7 @@ final class ProjectService
         return ['code', 'row_no', 'name', 'logo_path', 'investor', 'permit_no', 'contract_type', 'county', 'location_desc',
             'substation', 'voltage_kv', 'capacity_mw', 'operating_mw', 'connection_permit_validity', 'lat', 'lng',
             'polygon_geojson', 'area_ha', 'geofence_margin_m', 'employer_rep_name', 'employer_rep_mobile', 'applicant_rep_name',
-            'applicant_rep_mobile', 'epc_contractor', 'start_date', 'cod_planned', 'status', 'notes', 'created_by', 'created_at'];
+            'applicant_rep_mobile', 'epc_contractor', 'start_date', 'cod_planned', 'status', 'monitoring_paused', 'notes', 'created_by', 'created_at'];
     }
 
     public static function copyWbs(int $projectId): void

@@ -22,6 +22,7 @@ $active = fn(string $p) => ($p === '/' ? $path === '/' : str_starts_with($path, 
       <ul class="navbar-nav me-auto mb-2 mb-lg-0">
         <li class="nav-item"><a class="nav-link<?= $active('/') ?>" href="<?= url('') ?>">داشبورد</a></li>
         <li class="nav-item"><a class="nav-link<?= $active('/projects') ?>" href="<?= url('projects') ?>">نیروگاه‌ها</a></li>
+        <li class="nav-item"><a class="nav-link<?= $active('/visit-calendar') ?>" href="<?= url('visit-calendar') ?>">تقویم بازدید</a></li>
         <?php if (Auth::is('admin', 'controller')): ?>
         <li class="nav-item"><a class="nav-link<?= $active('/review') ?>" href="<?= url('review') ?>">صف بررسی</a></li>
         <?php endif; ?>
@@ -41,7 +42,7 @@ $active = fn(string $p) => ($p === '/' ? $path === '/' : str_starts_with($path, 
           <ul class="dropdown-menu">
             <li><a class="dropdown-item" href="<?= url('wbs') ?>">WBS قرارداد</a></li>
             <?php if (Auth::is('admin', 'controller')): ?><li><a class="dropdown-item" href="<?= url('reports/templates') ?>">قالب‌های گزارش</a></li><li><a class="dropdown-item" href="<?= url('minutes/templates') ?>">قالب صورتجلسه بازدید</a></li><li><a class="dropdown-item" href="<?= url('log') ?>">گزارش فعالیت‌ها</a></li><?php endif; ?>
-            <?php if (Auth::is('admin')): ?><li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="<?= url('users') ?>">کاربران</a></li><li><a class="dropdown-item" href="<?= url('settings') ?>">تنظیمات</a></li><li><a class="dropdown-item" href="<?= url('backups') ?>">پشتیبان‌گیری</a></li><li><a class="dropdown-item" href="<?= url('updates') ?>">بروزرسانی<?= App\Services\Updater::latest() ? ' <span class="badge bg-warning text-dark">جدید</span>' : '' ?></a></li><?php endif; ?>
+            <?php if (Auth::is('admin')): ?><li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="<?= url('users') ?>">کاربران</a></li><li><a class="dropdown-item" href="<?= url('bot-members') ?>">اعضای ربات</a></li><li><a class="dropdown-item" href="<?= url('settings') ?>">تنظیمات</a></li><li><a class="dropdown-item" href="<?= url('backups') ?>">پشتیبان‌گیری</a></li><li><a class="dropdown-item" href="<?= url('updates') ?>">بروزرسانی<?= App\Services\Updater::latest() ? ' <span class="badge bg-warning text-dark">جدید</span>' : '' ?></a></li><?php endif; ?>
           </ul></li>
       </ul>
       <?php if ($u): ?>

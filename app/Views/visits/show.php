@@ -42,7 +42,10 @@
   <div class="card mb-3"><div class="card-header">گزارش صوتی و یادداشت‌ها (<?= num(count($other)) ?>)</div><div class="card-body"><div class="row g-2">
   <?php foreach ($other as $m): ?>
     <div class="col-md-6"><div class="border rounded p-2 small h-100 <?= $m['quarantine'] === 'pending' ? 'border-danger' : '' ?>">
-      <?php if ($m['type'] === 'audio' && $m['stored_path']): ?><audio src="<?= url('media/' . $m['id']) ?>" controls class="w-100 mb-1"></audio>
+      <?php if ($m['type'] === 'file' && $m['stored_path']): ?>
+        <a href="<?= url('media/' . $m['id']) ?>" download><?= e($m['original_name']) ?></a>
+        <div><?= e($m['body']) ?></div>
+      <?php elseif ($m['type'] === 'audio' && $m['stored_path']): ?><audio src="<?= url('media/' . $m['id']) ?>" controls class="w-100 mb-1"></audio>
         <?php if ($m['body']): ?><div class="text-muted mb-1"><?= e($m['body']) ?></div><?php endif; ?>
         <?php if ($m['transcript']): ?><details class="mb-1"><summary>متن صدا (هوش مصنوعی)</summary><div class="p-2 bg-light rounded" style="white-space:pre-line"><?= e($m['transcript']) ?></div></details><?php endif; ?>
         <?php if ($m['ai_status'] === 'error'): ?><div class="text-danger">خطای تبدیل: <?= e($m['ai_error']) ?></div><?php elseif ($m['ai_status'] === 'running'): ?><div class="text-info">در حال تبدیل…</div><?php endif; ?>

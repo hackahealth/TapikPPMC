@@ -13,6 +13,10 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   session_version INT UNSIGNED NOT NULL DEFAULT 1,
+  bale_blocked TINYINT(1) NOT NULL DEFAULT 0,
+  bale_verified VARCHAR(80) NULL,
+  telegram_blocked TINYINT(1) NOT NULL DEFAULT 0,
+  telegram_verified VARCHAR(80) NULL,
   bale_chat_id VARCHAR(40) NULL,
   telegram_chat_id VARCHAR(40) NULL,
   photos_prestamped TINYINT(1) NOT NULL DEFAULT 0,
@@ -54,6 +58,9 @@ CREATE TABLE IF NOT EXISTS projects (
   lng DECIMAL(10,7) NULL,
   polygon_geojson MEDIUMTEXT NULL,
   area_ha DECIMAL(10,2) NULL,
+  monitoring_paused TINYINT(1) NOT NULL DEFAULT 0,
+  location_approved_by INT UNSIGNED NULL,
+  location_approved_at DATETIME NULL,
   geofence_margin_m INT NOT NULL DEFAULT 200,
   employer_rep_name VARCHAR(150) NULL,
   employer_rep_mobile VARCHAR(15) NULL,
@@ -309,7 +316,7 @@ CREATE TABLE IF NOT EXISTS visit_media (
   visit_id INT UNSIGNED NULL,
   project_id INT UNSIGNED NOT NULL,
   user_id INT UNSIGNED NOT NULL,
-  type ENUM('photo','video','audio','text') NOT NULL,
+  type ENUM('photo','video','audio','text','file') NOT NULL,
   stored_path VARCHAR(255) NULL,
   original_name VARCHAR(255) NULL,
   size BIGINT UNSIGNED NULL,
@@ -592,4 +599,27 @@ CREATE TABLE IF NOT EXISTS progress_report_files (
   created_at DATETIME NOT NULL,
   KEY idx_prf_report (report_id, wbs_code),
   CONSTRAINT fk_prf_report FOREIGN KEY (report_id) REFERENCES progress_reports(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS project_liaisons (
+  project_id INT UNSIGNED PRIMARY KEY,
+  owner_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  mobile VARCHAR(15) NOT NULL,
+  created_at DATETIME NOT NULL,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS visit_reminders (
+  plan_id INT UNSIGNED NOT NULL,
+  planned_date DATE NOT NULL,
+  inspector_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  channel VARCHAR(10) NOT NULL,
+  result VARCHAR(12) NOT NULL DEFAULT 'pending',
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY(plan_id,planned_date,inspector_id,user_id,channel),
+  FOREIGN KEY(plan_id) REFERENCES visit_plans(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

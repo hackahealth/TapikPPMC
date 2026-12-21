@@ -40,6 +40,9 @@ $input = function (string $k, string $label, string $col = 'col-md-4', string $e
       $input('capacity_mw', 'ظرفیت قراردادی (MW) *', 'col-md-4', 'required inputmode="decimal"');
       $input('operating_mw', 'در بهره‌برداری (MW)', 'col-md-4', 'inputmode="decimal"');
       ?>
+      <label class="col-12"><input type="checkbox" class="form-check-input" name="monitoring_paused" value="1" <?= !empty($p['monitoring_paused'])?'checked':'' ?>> توقف به دلیل عدم اقدام و خروج از پایش (لغو برنامه‌های آینده)</label>
+      <?php if ($isEdit && PS::locationLocked($p)): ?><div class="col-12 text-warning-emphasis">موقعیت تأیید شده یا گزارش ثبت شده است. تغییرات نقشه و مختصات ذخیره نخواهد شد.</div>
+      <?php elseif ($isEdit && \App\Core\Auth::is('admin')): ?><label class="col-12"><input type="checkbox" name="approve_location" value="1"> تأیید نهایی و قفل موقعیت پس از ذخیره</label><?php endif; ?>
       <div class="col-md-4"><label class="form-label">وضعیت</label><select name="status" class="form-select form-select-sm">
         <?php foreach (PS::STATUSES as $k => $s): ?><option value="<?= $k ?>" <?= ($p['status'] ?? '') === $k ? 'selected' : '' ?>><?= e($s) ?></option><?php endforeach; ?></select></div>
       <?php
