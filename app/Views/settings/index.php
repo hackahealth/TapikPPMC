@@ -25,13 +25,17 @@
       <div class="accordion" id="smsAcc">
       <?php foreach (SmsManager::DRIVERS as $k => $c): $cfg = Settings::json('sms_cfg_' . $k); ?>
         <div class="accordion-item">
-          <h2 class="accordion-header"><button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#sms-<?= $k ?>"><?= e($c::label()) ?><?= $cfg ? ' <span class="badge bg-success ms-2">تنظیم‌شده</span>' : '' ?></button></h2>
+          <h2 class="accordion-header"><button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#sms-<?= $k ?>"><?= e($c::label()) ?><?= Settings::get('sms_driver') === $k ? ' <span class="badge bg-primary ms-2">اصلی</span>' :
+              (Settings::get('sms_backup_driver') === $k ? ' <span class="badge bg-secondary ms-2">پشتیبان</span>' : ' <span class="badge bg-light text-dark ms-2">غیرفعال</span>') ?></button></h2>
           <div id="sms-<?= $k ?>" class="accordion-collapse collapse" data-bs-parent="#smsAcc"><div class="accordion-body"><div class="row g-2">
             <?php foreach ($c::fields() as $f => [$label, $type]): ?>
               <div class="col-md-6"><label class="form-label small"><?= e($label) ?></label>
                 <input name="sms[<?= $k ?>][<?= $f ?>]" type="<?= $type === 'password' ? 'password' : 'text' ?>" dir="ltr" class="form-control form-control-sm"
                   value="<?= $type === 'password' ? '' : e($cfg[$f] ?? '') ?>" placeholder="<?= $type === 'password' && !empty($cfg[$f]) ? '•••••• (بدون تغییر)' : '' ?>" autocomplete="new-password"></div>
             <?php endforeach; ?>
+          <?php if ($k === 'smsir'): ?>
+            <div class="col-12 form-text">برای ارسال سریع، قالبی با یک متغیر مثل #CODE# در SMS.ir تأیید کنید. پس از ذخیره، ارسال عادی و کد را جداگانه آزمایش کنید.</div>
+          <?php endif; ?>
           </div></div></div>
         </div>
       <?php endforeach; ?>
@@ -49,7 +53,10 @@ $appUrl = rtrim((string)App\Core\Config::get('app.url'), '/'); ?>
   <div class="col-lg-6">
     <div class="card mb-3" id="otp"><div class="card-header">امضای پیامکی (OTP)</div><div class="card-body small">
       <?= $flag('otp_required', 'ارسال مدارک، برنامه زمانی و تأیید بازدید با کد پیامکی امضا شود', '1') ?>
-      <div class="form-text">تا پنل پیامک فعال نشود، ارسال بدون کد و با ثبت IP و هش انجام می‌شود.</div></div></div>
+      <div class="form-text"><?php if (Settings::get('sms_driver') === 'smsir'): $panel = SmsManager::driver('smsir'); ?>
+        پیامک عادی‌ — <?= e($panel->problem(false) ?? 'اطلاعات وارد شده است.') ?><br>
+        OTP — <?= e($panel->problem(true) ?? 'اطلاعات وارد شده است.') ?><br>
+      <?php endif; ?>تا پنل پیامک فعال نشود، ارسال بدون کد و با ثبت IP و هش انجام می‌شود.</div></div></div>
     <div class="card mb-3" id="bot"><div class="card-header">ربات بله و تلگرام</div><div class="card-body small"><div class="row g-2">
       <div class="col-md-7"><label class="form-label">توکن ربات بله</label><?= $sec('bale_token') ?></div><div class="col-md-5"><label class="form-label">نام کاربری ربات بله</label><?= $txt('bale_bot_username', '@tapik_bot') ?></div>
       <div class="col-md-7"><label class="form-label">توکن ربات تلگرام</label><?= $sec('telegram_token') ?></div><div class="col-md-5"><label class="form-label">نام کاربری ربات تلگرام</label><?= $txt('telegram_bot_username', '@tapik_bot') ?></div>
@@ -100,7 +107,8 @@ $appUrl = rtrim((string)App\Core\Config::get('app.url'), '/'); ?>
     <div class="card"><div class="card-header">ارسال پیامک آزمایشی</div><div class="card-body">
       <form method="post" action="<?= url('settings/sms-test') ?>"><?= Csrf::field() ?>
         <input name="mobile" class="form-control form-control-sm mb-2" dir="ltr" placeholder="09xxxxxxxxx (خالی = موبایل خودتان)">
-        <button class="btn btn-outline-primary btn-sm">ارسال</button>
+        <button class="btn btn-outline-primary btn-sm">ارسال عادی</button>
+        <button class="btn btn-outline-primary btn-sm" name="test_mode" value="otp">آزمایش OTP</button>
       </form>
     </div></div>
   </div>

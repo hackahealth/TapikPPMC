@@ -46,7 +46,8 @@ final class SettingsController
                 if ($type === 'password' && $v === '') {
                     continue; // keep existing secret when left blank
                 }
-                $new[$f] = trim($v);
+                if (trim($v) === '') unset($new[$f]);
+                else $new[$f] = trim($v);
             }
             if ($new !== $cur) {
                 Settings::set('sms_cfg_' . $key, json_encode($new, JSON_UNESCAPED_UNICODE));
@@ -104,9 +105,12 @@ final class SettingsController
     {
         $u = Auth::require('admin');
         $to = normalize_mobile(post('mobile') ?: $u['mobile']);
-        $r = SmsManager::send($to, 'پیامک آزمایشی ' . Settings::siteName(), 'test');
+        $otp = post('test_mode') === 'otp' ? (string)random_int(100000, 999999) : null;
+        $r = $otp !== null
+            ? SmsManager::send($to, "کد آزمایشی: $otp", 'otp_test', $otp)
+            : SmsManager::send($to, 'پیامک آزمایشی ' . Settings::siteName(), 'test');
         AuditLog::write('sms.test', 'settings', null, ['to' => $to, 'ok' => $r['ok']]);
-        flash($r['ok'] ? 'success' : 'danger', $r['ok'] ? 'پیامک آزمایشی ارسال شد (' . ($r['driver'] ?? '') . ').' : 'ارسال ناموفق: ' . $r['message']);
+        flash($r['ok'] ? 'success' : 'danger', $r['ok'] ? 'درخواست آزمایشی پذیرفته شد (' . ($r['driver'] ?? '') . ').' : 'ارسال ناموفق: ' . $r['message']);
         redirect('settings#sms');
     }
 }

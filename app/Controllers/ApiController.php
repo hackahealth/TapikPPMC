@@ -636,6 +636,11 @@ final class ApiController
         $out = [];
         foreach (DB::all('SELECT `key`, `value`, updated_at FROM settings ORDER BY `key`') as $r) {
             $secret = (bool)preg_match(self::SECRET_HINT, $r['key']);
+            if (str_starts_with($r['key'], 'sms_cfg_')) {
+                $cfg = (array)json_decode((string)$r['value'], true);
+                $out[$r['key']] = !empty($cfg['api_key']) || !empty($cfg['password']) ? '•••• (set)' : '';
+                continue;
+            }
             $out[$r['key']] = $secret ? ($r['value'] !== null && $r['value'] !== '' ? '•••• (set)' : '') : $r['value'];
         }
         json_out(['settings' => $out]);

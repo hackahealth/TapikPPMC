@@ -33,8 +33,9 @@ final class Otp
             'ref_entity' => $refEntity, 'ref_id' => (string)$refId,
             'expires_at' => gmdate('Y-m-d H:i:s', time() + 600), 'created_at' => now_utc(),
         ]);
-        $r = SmsManager::send($mobile, "کد تایید $label: $code\nاعتبار ۱۰ دقیقه", 'otp');
+        $r = SmsManager::send($mobile, "کد تایید $label: $code\nاعتبار ۱۰ دقیقه", 'otp', $code);
         if (!$r['ok']) {
+            DB::run('UPDATE otp_codes SET used_at = ? WHERE id = ?', [now_utc(), $id]);
             return ['ok' => false, 'message' => 'ارسال پیامک ناموفق بود: ' . $r['message']];
         }
         return ['ok' => true, 'message' => 'کد تایید به ' . substr($mobile, 0, 4) . '***' . substr($mobile, -4) . ' ارسال شد.', 'id' => $id];
