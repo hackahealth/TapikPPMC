@@ -10,6 +10,13 @@ final class Migrator
 {
     /** Column additions for databases created by older versions: [table, column, definition] */
     private const COLUMNS = [
+        ['projects', 'location_approved_at', 'DATETIME NULL'],
+        ['projects', 'location_approved_by', 'INT UNSIGNED NULL'],
+        ['projects', 'monitoring_paused', 'TINYINT(1) NOT NULL DEFAULT 0'],
+        ['users', 'telegram_verified', 'VARCHAR(80) NULL'],
+        ['users', 'telegram_blocked', 'TINYINT(1) NOT NULL DEFAULT 0'],
+        ['users', 'bale_verified', 'VARCHAR(80) NULL'],
+        ['users', 'bale_blocked', 'TINYINT(1) NOT NULL DEFAULT 0'],
         ['wbs_items', 'evidence_hint', 'VARCHAR(500) NULL'],
         ['users', 'photos_prestamped', 'TINYINT(1) NOT NULL DEFAULT 0'],
         ['visit_media', 'transcript', 'MEDIUMTEXT NULL'],
@@ -25,6 +32,10 @@ final class Migrator
             if (trim($stmt) !== '') {
                 $pdo->exec($stmt);
             }
+        }
+        $mediaType = DB::value("SELECT COLUMN_TYPE FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='visit_media' AND COLUMN_NAME='type'");
+        if (!str_contains((string)$mediaType, "'file'")) {
+            $pdo->exec("ALTER TABLE visit_media MODIFY type ENUM('photo','video','audio','text','file') NOT NULL");
         }
         foreach (self::COLUMNS as [$t, $c, $def]) {
             $has = (int)DB::value('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [$t, $c]);

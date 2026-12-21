@@ -26,7 +26,7 @@ final class VisitPlanController
                          FROM visit_plans vp JOIN projects p ON p.id = vp.project_id LEFT JOIN users u ON u.id = vp.inspector_id
                          WHERE vp.period = ? ORDER BY u.full_name, vp.planned_date, p.county', [$period]);
         $inspectors = DB::all('SELECT id, full_name FROM users WHERE role = "inspector" AND is_active = 1 ORDER BY full_name');
-        $projects = DB::all('SELECT id, code, name, investor FROM projects ORDER BY row_no, id');
+        $projects = DB::all('SELECT id, code, name, investor FROM projects WHERE monitoring_paused=0 ORDER BY row_no, id');
         $periods = [VPS::period(-1), VPS::period(0), VPS::period(1), VPS::period(2)];
         $counts = array_count_values(array_column($rows, 'status'));
         View::render('visit_plans/index', compact('period', 'rows', 'inspectors', 'projects', 'periods', 'counts') + [
@@ -61,7 +61,7 @@ final class VisitPlanController
         $period = $this->period();
         $date = Jalali::parse((string)post('planned_date'));
         $pid = (int)post('project_id');
-        if (!$date || !DB::value('SELECT id FROM projects WHERE id = ?', [$pid])) {
+        if (!$date || !DB::value('SELECT id FROM projects WHERE monitoring_paused=0 AND id = ?', [$pid])) {
             flash('danger', 'نیروگاه و تاریخ را درست وارد کنید.');
             redirect('visit-plans?period=' . $period);
         }

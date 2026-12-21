@@ -46,7 +46,7 @@ final class ReportController
         if ($t['scope'] === 'overall') {
             $ids[] = RS::create(null, $period, $t, (int)$u['id']);
         } else {
-            $pids = post('project_id') === 'all' ? array_column(DB::all('SELECT id FROM projects WHERE status <> "operating" ORDER BY row_no'), 'id') : [(int)post('project_id')];
+            $pids = post('project_id') === 'all' ? array_column(DB::all('SELECT id FROM projects WHERE monitoring_paused=0 AND status <> "operating" ORDER BY row_no'), 'id') : [(int)post('project_id')];
             foreach ($pids as $pid) {
                 $p = DB::one('SELECT * FROM projects WHERE id = ?', [(int)$pid]);
                 if (!$p) continue;

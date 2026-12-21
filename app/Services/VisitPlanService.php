@@ -59,7 +59,7 @@ final class VisitPlanService
     {
         $out = [];
         $red = array_flip(array_map('intval', array_column(DB::all('SELECT DISTINCT project_id FROM warnings WHERE resolved_at IS NULL AND level = "red"'), 'project_id')));
-        foreach (DB::all('SELECT * FROM projects WHERE status NOT IN ("operating","suspended") ORDER BY county, row_no') as $p) {
+        foreach (DB::all('SELECT * FROM projects WHERE monitoring_paused=0 AND status NOT IN ("operating","suspended") ORDER BY county, row_no') as $p) {
             $pid = (int)$p['id'];
             if ($p['status'] === 'development') {
                 $last = DB::value('SELECT MAX(checkin_at) FROM visits WHERE project_id = ? AND status IN ("submitted","approved")', [$pid]);
@@ -106,7 +106,7 @@ final class VisitPlanService
         foreach (DB::all('SELECT m.project_id, m.user_id FROM project_members m JOIN users u ON u.id = m.user_id WHERE u.role = "inspector" AND u.is_active = 1') as $r) {
             $assigned[(int)$r['project_id']] ??= (int)$r['user_id'];
         }
-        $kept = DB::all('SELECT project_id FROM visit_plans WHERE period = ? AND status <> "draft"', [$period]);
+        $kept = DB::all('SELECT project_id FROM visit_plans WHERE period = ? AND status NOT IN ("draft","cancelled")', [$period]);
         $keptCount = array_count_values(array_map('intval', array_column($kept, 'project_id')));
 
         // group by county; county groups go to the least loaded inspector unless the plant has an assigned inspector

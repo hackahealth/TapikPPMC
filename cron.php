@@ -66,7 +66,7 @@ if ((int)date('G') >= 1 && Settings::get('nightly_date') !== $today) {
     Settings::set('nightly_date', $today);
     $run('nightly', function () {
         $n = 0;
-        foreach (DB::all('SELECT * FROM projects') as $p) {
+        foreach (DB::all('SELECT * FROM projects WHERE monitoring_paused=0') as $p) {
             App\Services\ProgressService::recalcProject((int)$p['id']);
             App\Services\ProgressService::snapshot((int)$p['id']);
             App\Services\ForecastService::compute($p);
@@ -79,6 +79,8 @@ if ((int)date('G') >= 1 && Settings::get('nightly_date') !== $today) {
 
 // 4) visit plans: mark missed, draft next month on day 20
 $run('visit plans', fn() => App\Services\VisitPlanService::cron());
+
+$run('visit reminders', fn() => App\Services\VisitCalendar::remind());
 
 // 5) monthly satellite images (a few plants per run to stay within limits)
 if (App\Services\SatelliteService::configured()) {

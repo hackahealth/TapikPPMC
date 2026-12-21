@@ -45,23 +45,12 @@ final class BotController
         exit;
     }
 
-    public function linkCode(): void
-    {
-        $u = Auth::require();
-        DB::run('DELETE FROM bot_links WHERE user_id = ? OR expires_at < ?', [$u['id'], now_utc()]);
-        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        $code = '';
-        for ($i = 0; $i < 8; $i++) $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-        DB::insert('bot_links', ['user_id' => $u['id'], 'code' => $code, 'expires_at' => gmdate('Y-m-d H:i:s', time() + 1800), 'created_at' => now_utc()]);
-        $_SESSION['bot_code'] = $code;
-        redirect('profile#bot');
-    }
-
     public function unlink(): void
     {
         $u = Auth::require();
         $pf = post('platform') === 'telegram' ? 'telegram_chat_id' : 'bale_chat_id';
-        DB::update('users', [$pf => null], 'id = ?', [$u['id']]);
+        DB::update('users', [$pf => null, str_replace('_chat_id', '_verified', $pf) => null], 'id = ?', [$u['id']]);
+        DB::run('DELETE FROM bot_state WHERE user_id=? AND platform=?',[$u['id'],str_replace('_chat_id','',$pf)]);
         AuditLog::write('bot.unlink', 'user', (int)$u['id'], ['platform' => $pf]);
         redirect('profile#bot');
     }

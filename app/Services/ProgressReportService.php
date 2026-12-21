@@ -75,18 +75,20 @@ final class ProgressReportService
         return $out;
     }
 
-    public static function addFile(array $r, ?string $wbs, array $upload, int $userId): void
+    public static function addFile(array $r, ?string $wbs, array $upload, int $userId, bool $bot = false): void
     {
-        $s = FileStore::storeUpload($upload, 'progress/p' . $r['project_id']);
+        $s = $bot ? FileStore::storeFile($upload['tmp_name'], $upload['name'], 'progress/p' . $r['project_id'])
+            : FileStore::storeUpload($upload, 'progress/p' . $r['project_id']);
         DB::insert('progress_report_files', ['report_id' => $r['id'], 'wbs_code' => $wbs ?: null, 'original_name' => $s['name'], 'stored_path' => $s['path'],
             'size' => $s['size'], 'mime' => mb_substr($s['mime'], 0, 120), 'sha256' => $s['sha256'], 'uploaded_by' => $userId, 'created_at' => now_utc()]);
     }
 
     /** Fill the draft from an uploaded MSP (validated against the base). Returns number of items updated. */
-    public static function fromMsp(array $r, array $upload, int $userId): int
+    public static function fromMsp(array $r, array $upload, int $userId, bool $bot = false): int
     {
         $tasks = MspBase::validate($upload['tmp_name']);
-        $s = FileStore::storeUpload($upload, 'progress/p' . $r['project_id']);
+        $s = $bot ? FileStore::storeFile($upload['tmp_name'], $upload['name'], 'progress/p' . $r['project_id'])
+            : FileStore::storeUpload($upload, 'progress/p' . $r['project_id']);
         $n = 0;
         foreach (DB::all('SELECT id, wbs_code FROM progress_report_items WHERE report_id = ?', [$r['id']]) as $it) {
             $t = $tasks[$it['wbs_code']] ?? null;

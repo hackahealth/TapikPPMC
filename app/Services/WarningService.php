@@ -23,6 +23,7 @@ final class WarningService
 
     public static function evaluate(array $p): array
     {
+        if (!empty($p['monitoring_paused'])) return [];
         $found = [];
         $pid = (int)$p['id'];
         $age = (time() - strtotime($p['created_at'] . ' UTC')) / 86400;
@@ -75,7 +76,7 @@ final class WarningService
     public static function run(): array
     {
         $newRed = [];
-        foreach (DB::all('SELECT * FROM projects') as $p) {
+        foreach (DB::all('SELECT * FROM projects WHERE monitoring_paused=0') as $p) {
             $found = self::evaluate($p);
             $open = [];
             foreach (DB::all('SELECT * FROM warnings WHERE project_id = ? AND resolved_at IS NULL', [$p['id']]) as $w) $open[$w['rule']] = $w;

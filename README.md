@@ -31,3 +31,5 @@ PHP 8.1+ بدون فریم‌ورک، MySQL/MariaDB، Bootstrap RTL، Leaflet، 
 `APP_VERSION` را در `app/bootstrap.php` بالا ببرید، commit کنید و تگ `vX.Y.Z` را push کنید. GitHub Actions بسته `TapikPPMC-X.Y.Z.zip` و هش آن را می‌سازد و Release منتشر می‌کند؛ سایت‌های نصب‌شده آن را در صفحه «بروزرسانی» می‌بینند.
 
 Worker کلادفلر: [worker/README.md](worker/README.md)
+
+[راهنمای بله، تلگرام، رابط نیروگاه و تقویم بازدید](docs/bots-fa.md)

@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 VER=$(grep -oP "APP_VERSION', '\K[^']+" app/bootstrap.php)
 mkdir -p dist
 OUT="dist/TapikPPMC-$VER.zip"
-git archive --format=zip -9 -o "$OUT" HEAD -- . ':!build.sh' ':!.gitignore' ':!.github'
+git archive --format=zip -9 -o "$OUT" HEAD -- . ':!build.sh' ':!.gitignore' ':!.github' ':!tests'
 echo "$OUT"

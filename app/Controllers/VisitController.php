@@ -171,6 +171,6 @@ final class VisitController
         if (!$own && !Auth::canViewProject((int)$m['project_id'])) abort(403);
         if (!$own && !Auth::is('admin', 'controller') && !in_array($m['quarantine'], ['none', 'approved'], true)) abort(403);
         if (!$m['stored_path']) abort(404);
-        FileStore::send($m['stored_path'], $m['original_name'] ?: 'media', $m['sha256'], true);
+        FileStore::send($m['stored_path'], $m['original_name'] ?: 'media', $m['sha256'], $m['type'] !== 'file');
     }
 }

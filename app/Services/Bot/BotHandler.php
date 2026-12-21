@@ -13,6 +13,8 @@ use App\Services\VisitService as VS;
 /** Handles Bale/Telegram updates for inspectors, the employer and our team. */
 final class BotHandler
 {
+    use Panel;
+
     private array $state;
     private ?array $user = null;
 
@@ -24,24 +26,30 @@ final class BotHandler
     {
         $msg = $update['message'] ?? $update['edited_message'] ?? null;
         if (!$msg || !isset($msg['chat']['id'])) return;
-        if (($msg['chat']['type'] ?? 'private') !== 'private') return;
+        if (($msg['chat']['type'] ?? '') !== 'private' || !isset($msg['from']['id']) || (string)$msg['from']['id'] !== (string)$msg['chat']['id']) return;
         $chat = (string)$msg['chat']['id'];
         $this->state = DB::one('SELECT * FROM bot_state WHERE platform = ? AND chat_id = ?', [$this->bot->platform, $chat])
             ?? ['platform' => $this->bot->platform, 'chat_id' => $chat, 'user_id' => null, 'state' => null, 'data' => null];
         $col = $this->bot->platform . '_chat_id';
         $this->user = DB::one("SELECT * FROM users WHERE `$col` = ? AND is_active = 1", [$chat]);
-        if ($this->user) \App\Core\Auth::setUser($this->user);
+        $pf=$this->bot->platform;
         $text = trim((string)($msg['text'] ?? ''));
-
-        if (str_starts_with($text, '/start')) {
-            $this->link($chat, trim(substr($text, 6)));
+        if ($this->user && $this->user[$pf.'_blocked']) return;
+        if (!$this->user || !BotAccess::allowed($this->user,$pf)) {
+            if (!isset($update['edited_message'])) BotAccess::login($this->bot,$chat,$msg,$this->state);
             return;
         }
-        if (!$this->user) {
-            $this->reply($chat, "این حساب به سامانه متصل نیست.\nدر سایت به «حساب کاربری» بروید، «کد اتصال ربات» بگیرید و اینجا بفرستید:\n/start کد");
+        \App\Core\Auth::setUser($this->user);
+        if ($text==='/logout' && !isset($update['edited_message'])) {
+            DB::update('users',[$col=>null,$pf.'_verified'=>null],'id=? AND '.$col.'=?',[$this->user['id'],$chat]);
+            DB::run('DELETE FROM bot_state WHERE platform=? AND chat_id=?',[$pf,$chat]);
+            $this->bot->sendMessage($chat,'خارج شدید. ورود دوباره با /start',['remove_keyboard'=>true]);
             return;
         }
+        if (isset($update['edited_message']) && !isset($msg['location'])) return;
+        if ($this->state['user_id']!=$this->user['id']) $this->go($chat,null);
         $this->touch($chat);
+        if ($this->panel($chat,$msg,$text,isset($update['edited_message']))) return;
 
         if (isset($msg['location'])) {
             $this->location($chat, (float)$msg['location']['latitude'], (float)$msg['location']['longitude'], isset($update['edited_message']), $msg['location']['horizontal_accuracy'] ?? null);
@@ -67,7 +75,17 @@ final class BotHandler
             return;
         }
         if ($file) {
-            if ($type === 'file') { $this->reply($chat, 'فقط عکس، فیلم، صدا یا متن پذیرفته می‌شود.'); return; }
+            if (isset($this->data()['pid'])) {
+                $active=VS::openVisit((int)$this->user['id']);
+                if (!$active || $active['project_id']!=$this->data()['pid']) {
+                    $this->reply($chat,'برای این نیروگاه بازدید باز ندارید. ابتدا بازدید درست را شروع کنید.');
+                    return;
+                }
+            }
+            if ($type === 'file' && !preg_match('/\.(pdf|docx?|xlsx?|mpp|xml|zip|csv|txt|dwg)$/iD',(string)($file['file_name']??''))) {
+                $this->reply($chat,'این پسوند مجاز نیست. فایل را به صورت PDF، آفیس، MSP یا ZIP بفرستید.');
+                return;
+            }
             $this->media($chat, $type, $file, (string)($msg['caption'] ?? ''));
             return;
         }
@@ -97,30 +115,6 @@ final class BotHandler
         $this->state = $s;
     }
 
-    private function link(string $chat, string $code): void
-    {
-        $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', latin_digits($code)));
-        $row = $code ? DB::one('SELECT * FROM bot_links WHERE code = ? AND expires_at > ?', [$code, now_utc()]) : null;
-        if (!$row) {
-            $this->bot->sendMessage($chat, $this->user ? 'سلام ' . $this->user['full_name'] . '، حساب شما متصل است.' : 'کد اتصال نامعتبر یا منقضی است. از سایت کد جدید بگیرید.',
-                $this->user ? BotClient::mainKeyboard($this->user['role']) : null);
-            return;
-        }
-        $col = $this->bot->platform . '_chat_id';
-        DB::run("UPDATE users SET `$col` = NULL WHERE `$col` = ?", [$chat]);
-        DB::run("UPDATE users SET `$col` = ? WHERE id = ?", [$chat, $row['user_id']]);
-        DB::run('DELETE FROM bot_links WHERE id = ?', [$row['id']]);
-        $this->user = DB::one('SELECT * FROM users WHERE id = ?', [$row['user_id']]);
-        AuditLog::write('bot.link', 'user', (int)$row['user_id'], ['platform' => $this->bot->platform], (int)$row['user_id']);
-        $this->touch($chat);
-        $this->reply($chat, 'سلام ' . $this->user['full_name'] . "، حساب شما به ربات متصل شد.\n"
-            . (in_array($this->user['role'], ['inspector', 'admin', 'controller'], true)
-                ? "برای شروع بازدید در محل نیروگاه «📍 ثبت حضور» را بزنید (یا Live Location بفرستید). سپس عکس، فیلم، صدا یا متن بفرستید."
-                : ($this->user['role'] === 'applicant'
-                    ? "با «📄 ارسال مدرک» مستندات پروژه را بفرستید و با «🖼 اطلاعات پروژه» عکس، فیلم، صدا یا متن وضعیت پروژه را. همه تا بازبینی مشاور موقت هستند."
-                    : 'با «📊 وضعیت پروژه‌ها» خلاصه پیشرفت را ببینید.')));
-    }
-
     private function inspector(string $chat): bool
     {
         if (!in_array($this->user['role'], ['inspector', 'admin', 'controller'], true)) {
@@ -143,7 +137,7 @@ final class BotHandler
             $this->reply($chat, $g['inside'] ? 'موقعیت به‌روز شد (داخل محدوده ' . $p['code'] . ').' : 'موقعیت به‌روز شد؛ خارج از محدوده (' . fa_digits((int)$g['distance']) . ' متر).');
             return;
         }
-        $projects = $this->user['role'] === 'inspector' ? VS::projectsFor((int)$this->user['id']) : DB::all('SELECT * FROM projects');
+        $projects = $this->user['role'] === 'inspector' ? VS::projectsFor((int)$this->user['id']) : DB::all('SELECT * FROM projects WHERE monitoring_paused=0');
         $best = null;
         $bestD = INF;
         foreach ($projects as $p) {
@@ -180,7 +174,13 @@ final class BotHandler
         $name = $file['file_name'] ?? ($type . '-' . date('Ymd-His') . '.' . $ext);
         $v = DB::one('SELECT * FROM visits WHERE id = ?', [$open['id']]);
         $pre = $type === 'photo' && (!empty($this->user['photos_prestamped']) || preg_match('/#(واترمارک|wm)\b/u', $caption));
-        $r = VS::addMedia($v, (int)$this->user['id'], $type, $tmp, $name, $caption !== '' ? $caption : null, null, null, $this->bot->platform, null, $pre);
+        try {
+            $r = VS::addMedia($v, (int)$this->user['id'], $type, $tmp, $name, $caption !== '' ? $caption : null, null, null, $this->bot->platform, null, $pre);
+        } catch (\Throwable) {
+            @unlink($tmp);
+            $this->reply($chat,'فایل ثبت نشد. اندازه و پسوند را بررسی کنید.');
+            return;
+        }
         $this->reply($chat, $r['quarantine'] === 'pending'
             ? 'ثبت شد، ولی تا تأیید مدیر در قرنطینه است: ' . implode('، ', $r['reasons']) . "\n(برای ثبت عادی، Live Location را روشن نگه دارید.)"
             : 'ثبت شد ✔ ' . ($r['utm'] ? 'UTM ' . $r['utm'] : ''), false);
@@ -218,6 +218,14 @@ final class BotHandler
         if (!$this->inspector($chat)) return;
         $open = VS::openVisit((int)$this->user['id']);
         $pid = $open['project_id'] ?? null;
+        if ($open) {
+            $out=$open['name']."\nنمونه ثبت بند ۱۲ با پیشرفت ۸۰ درصد:\n/check 12 ok 80\nok مطابق، nok مغایرت، na نامرتبط. توضیح را بعد از درصد بنویسید.\n";
+            foreach (DB::all('SELECT * FROM visit_checks WHERE visit_id=? ORDER BY id',[$open['id']]) as $c) {
+                $out.=$c['id'].' · '.$c['wbs_code'].' '.$c['text'].' ('.$c['result'].")\n";
+            }
+            $this->pages($chat,$out);
+            return;
+        }
         $stage = null;
         if ($pid) {
             $p = DB::one('SELECT status FROM projects WHERE id = ?', [$pid]);
@@ -254,7 +262,7 @@ final class BotHandler
     {
         $role = $this->user['role'];
         if (in_array($role, ['admin', 'controller', 'employer'], true)) {
-            $t = DB::one('SELECT COUNT(*) n, SUM(capacity_mw) cap, SUM(COALESCE(operating_mw,0)) op FROM projects');
+            $t = DB::one('SELECT COUNT(*) n, SUM(capacity_mw) cap, SUM(COALESCE(operating_mw,0)) op FROM projects WHERE monitoring_paused=0');
             $red = (int)DB::value('SELECT COUNT(DISTINCT project_id) FROM warnings WHERE resolved_at IS NULL AND level = "red"');
             $yel = (int)DB::value('SELECT COUNT(DISTINCT project_id) FROM warnings WHERE resolved_at IS NULL AND level = "yellow"');
             $f6 = (float)DB::value('SELECT COALESCE(SUM(remaining_mw),0) FROM forecasts WHERE forecast_cod <= ? AND category IN ("certain","likely")', [date('Y-m-d', strtotime('+6 months'))]);
@@ -267,7 +275,7 @@ final class BotHandler
                 . 'هشدار قرمز: ' . fa_digits($red) . ' پروژه · زرد: ' . fa_digits($yel) . " پروژه\n"
                 . 'مدارک در انتظار بررسی: ' . fa_digits($q) . "\n" . \App\Core\Config::get('app.url');
         } else {
-            $rows = DB::all('SELECT p.id, p.name FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ?', [$this->user['id']]);
+            $rows = $this->plants();
             $out = "وضعیت پروژه‌های شما:\n";
             foreach ($rows as $r) {
                 $s = ProgressService::summary((int)$r['id']);
@@ -315,12 +323,16 @@ final class BotHandler
 
     private function say(string $chat, string $text): void
     {
-        $this->bot->sendMessage($chat, $text, BotClient::applicantKeyboard((string)($this->state['state'] ?? '')));
+        $pid=$this->data()['pid']??null;
+        if ($pid && ($p=$this->plant((int)$pid))) $text=$p['name'].' · '.$p['code']."\n".$text;
+        foreach (mb_str_split($text,3500) as $page) {
+            $this->bot->sendMessage($chat, $page, BotClient::applicantKeyboard((string)($this->state['state'] ?? '')));
+        }
     }
 
     private function myProjects(): array
     {
-        return DB::all('SELECT p.* FROM projects p JOIN project_members m ON m.project_id = p.id WHERE m.user_id = ? ORDER BY p.row_no, p.id', [$this->user['id']]);
+        return BotAccess::projects((int)$this->user['id']);
     }
 
     private static function pick(string $text, int $max): ?int
@@ -344,10 +356,11 @@ final class BotHandler
         if (str_contains($text, 'ارسال برای بررسی')) { $this->submitDoc($chat); return true; }
 
         if ($st === 'ap_project') {
-            $ps = $this->myProjects();
+            $ps = $d['ids'] ?? [];
             $i = self::pick($text, count($ps));
             if (!$i) { $this->say($chat, 'شماره نیروگاه را از فهرست بفرستید.'); return true; }
-            return $this->afterProject($chat, (string)$d['next'], $ps[$i - 1]);
+            $plant = $this->plant((int)$ps[$i-1]);
+            return $plant ? $this->afterProject($chat, (string)$d['next'], $plant) : $this->expiredFlow($chat);
         }
         if ($st === 'ap_doc') {
             $i = self::pick($text, count($d['docs'] ?? []));
@@ -399,7 +412,7 @@ final class BotHandler
         if (count($ps) === 1) return $this->afterProject($chat, $next, $ps[0]);
         $out = "کدام نیروگاه؟ شماره را بفرستید:\n";
         foreach ($ps as $i => $p) $out .= fa_digits($i + 1) . '. ' . $p['name'] . "\n";
-        $this->go($chat, 'ap_project', ['next' => $next]);
+        $this->go($chat, 'ap_project', ['next' => $next,'ids'=>array_column($ps,'id')]);
         $this->say($chat, $out);
         return true;
     }
@@ -411,7 +424,7 @@ final class BotHandler
             $this->say($chat, "«{$p['name']}»\nعکس، فیلم، صدا یا متن درباره وضعیت پروژه بفرستید. همه موقت هستند تا مشاور بازبینی کند.\nدر پایان «❌ پایان ارسال» را بزنید.");
             return true;
         }
-        $docs = DB::all('SELECT id, title, mdl_code, wbs_code, status FROM documents WHERE project_id = ? AND status IN ("planned","draft","revise","approved_comments") ORDER BY wbs_code, mdl_code, id LIMIT 60', [$p['id']]);
+        $docs = DB::all('SELECT id, title, mdl_code, wbs_code, status FROM documents WHERE project_id = ? AND status IN ("planned","draft","revise","approved_comments") ORDER BY wbs_code, mdl_code, id', [$p['id']]);
         $out = "«{$p['name']}» — شماره مدرک را بفرستید:\n۰. ➕ مدرک جدید\n";
         foreach ($docs as $i => $x) {
             $out .= fa_digits($i + 1) . '. ' . $x['wbs_code'] . ' ' . $x['title'] . ($x['mdl_code'] ? ' (' . $x['mdl_code'] . ')' : '') . ' — ' . (\App\Services\DocumentService::STATUSES[$x['status']] ?? $x['status']) . "\n";
@@ -434,24 +447,28 @@ final class BotHandler
     private function openDoc(string $chat, int $docId): bool
     {
         $doc = DB::one('SELECT * FROM documents WHERE id = ?', [$docId]);
-        if (!$doc || !\App\Core\Auth::canViewProject((int)$doc['project_id'])) { $this->go($chat, null); $this->say($chat, 'مدرک پیدا نشد.'); return true; }
-        $this->go($chat, 'ap_files', ['doc' => $docId]);
-        $this->say($chat, "مدرک: {$doc['title']}\nفایل‌ها را بفرستید" . ($doc['category'] === 'design' ? ' (فایل اصلی مثل dwg/docx و PDF هر دو لازم است)' : '') . '.'
+        if (!$doc || !$this->plant((int)$doc['project_id'])) { $this->go($chat, null); $this->say($chat, 'مدرک پیدا نشد.'); return true; }
+        $this->go($chat, 'ap_files', ['doc' => $docId,'pid'=>$doc['project_id']]);
+        $this->say($chat, "مدرک: {$doc['title']}\nفایل‌های نامه، گزارش، PDF، تصویر یا MSP (MPP/XML) را بفرستید" . ($doc['category'] === 'design' ? ' (فایل اصلی مثل dwg/docx و PDF هر دو لازم است)' : '') . '.'
             . "\nبرای ثبت درصد پیشرفت بنویسید: «پیشرفت ۴۰». هر متن دیگر توضیح مدرک ثبت می‌شود.\nدر پایان «📤 ارسال برای بررسی» را بزنید.");
         return true;
     }
 
-    private function submitDoc(string $chat): void
+    private function submitDoc(string $chat, ?int $otp=null): void
     {
         $d = $this->data();
         $doc = isset($d['doc']) ? DB::one('SELECT * FROM documents WHERE id = ?', [$d['doc']]) : null;
-        if (!$doc || ($this->state['state'] ?? '') !== 'ap_files') { $this->say($chat, 'ابتدا «📄 ارسال مدرک» را بزنید و مدرک را انتخاب کنید.'); return; }
+        if (!$doc || !in_array($this->state['state']??'', ['ap_files','doc_sign'],true)) { $this->say($chat, 'ابتدا «📄 ارسال مدرک» را بزنید و مدرک را انتخاب کنید.'); return; }
         $rev = \App\Services\DocumentService::draftRevision($doc);
         if ($p = \App\Services\DocumentService::submitProblems($doc, $rev)) { $this->say($chat, "هنوز قابل ارسال نیست:\n- " . implode("\n- ", $p)); return; }
-        \App\Services\DocumentService::submit($doc, $rev, null);
+        if (!$otp && \App\Services\Otp::enabled()) {
+            $this->requestSignature($chat,'doc_sign',$d);
+            return;
+        }
+        \App\Services\DocumentService::submit($doc, $rev, $otp);
         AuditLog::write('document.submit_bot', 'document', (int)$doc['id'], ['platform' => $this->bot->platform, 'chat' => $chat], (int)$this->user['id']);
         $this->go($chat, null);
-        $this->say($chat, "مدرک «{$doc['title']}» برای بررسی ارسال شد ✔\nتا بازبینی مشاور، ثبت آن موقت است. نتیجه را در سایت می‌بینید.");
+        $this->say($chat, "مدرک «{$doc['title']}» برای بررسی ارسال شد ✔\nتا بازبینی مشاور، ثبت آن موقت است. نتیجه را از «وضعیت مدارک» در منوی نیروگاه می‌بینید.");
     }
 
     private function applicantFile(string $chat, string $type, array $file, string $caption, bool $isDoc): void
