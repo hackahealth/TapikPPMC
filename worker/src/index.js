@@ -33,10 +33,35 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.2.0' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.2.2' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
+const confirmation = { type: 'boolean', enum: [true], description: 'فقط با درخواست صریح کاربر' };
+const limit = { type: 'integer', minimum: 1, maximum: 100 };
+const id = { type: 'integer', minimum: 1 };
+const adminTool = (name, description, properties = {}, required = []) => ({
+  name, description: 'مدیر — ' + description,
+  inputSchema: { type: 'object', properties, required, additionalProperties: false },
+  call: (args, api) => api('POST', '/admin/actions', { ...args, action: name }),
+});
+
 const TOOLS = [
+  adminTool('sms_status', 'پنل اصلی و پشتیبان، خط و تنظیمات قالب بدون کلید'),
+  adminTool('sms_credit', 'اعتبار SMS.ir'),
+  adminTool('sms_lines', 'خطوط SMS.ir'),
+  adminTool('sms_history', 'سوابق ارسال بدون متن یا شماره', { limit }),
+  adminTool('sms_delivery', 'وضعیت تحویل با شناسه رکورد sms_history', { id }, ['id']),
+  adminTool('sms_test', 'یک پیامک عادی به خود مدیر', { confirm: confirmation }, ['confirm']),
+  adminTool('sms_test_otp', 'کد آزمایشی به خود مدیر', { confirm: confirmation }, ['confirm']),
+  adminTool('sms_send', 'ارسال پیامک به یک کاربر فعال با شناسه کاربر', { id, text: { type: 'string', minLength: 1, maxLength: 500 }, confirm: confirmation }, ['id','text','confirm']),
+  adminTool('sms_configure', 'اصلاح خط، شناسه قالب یا نام متغیر SMS.ir بدون تغییر کلید', {
+    line: { type: 'string' }, template_id: { type: 'string' }, parameter: { type: 'string' }, confirm: confirmation,
+  }, ['confirm']),
+  adminTool('list_backups', 'فهرست نسخه‌های پشتیبان', { limit }),
+  adminTool('run_backup', 'ایجاد پشتیبان دستی طبق تنظیمات سایت', { confirm: confirmation }, ['confirm']),
+  adminTool('list_activity', 'سوابق فعالیت بدون جزئیات خصوصی', { limit }),
+  adminTool('verify_activity', 'بررسی یکپارچگی گزارش فعالیت'),
+  adminTool('ai_models', 'مدل فعلی و مدل‌های موجود هوش مصنوعی'),
   { name: 'whoami', description: 'کاربر و نقش توکن فعلی', inputSchema: { type: 'object', properties: {} }, call: (a, api) => api('GET', '/me') },
   {
     name: 'list_projects', description: 'فهرست نیروگاه‌ها با ظرفیت، وضعیت، پیشرفت واقعی/برنامه، SPI و پیش‌بینی بهره‌برداری',

@@ -203,6 +203,7 @@ $r->post('/api/v1/visits/{id}/review', [ApiController::class, 'reviewVisit']);
 $r->post('/api/v1/media/{id}/decide', [ApiController::class, 'decideMedia']);
 $r->post('/api/v1/users', [ApiController::class, 'upsertUser']);
 $r->post('/api/v1/admin/reset', [ApiController::class, 'resetData']);
+$r->post('/api/v1/admin/actions', [ApiController::class, 'connectorAdmin']);
 $r->get('/api/v1/settings', [ApiController::class, 'settings']);
 $r->get('/api/v1/updates', [ApiController::class, 'checkUpdate']);
 $r->post('/api/v1/updates/apply', [ApiController::class, 'applyUpdate']);

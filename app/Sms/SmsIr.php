@@ -50,6 +50,23 @@ final class SmsIr extends Driver
         ]);
     }
 
+    public function lookup(string $path): array
+    {
+        if (!$this->c('api_key')) return ['ok'=>false, 'error'=>'missing_api_key'];
+        if (!preg_match('~^(credit|line|send/(pack/)?[a-zA-Z0-9-]+)$~D', $path)) return ['ok'=>false,'error'=>'invalid_path'];
+        [$http, $raw, $err] = $this->http('GET', 'https://api.sms.ir/v1/' . $path,
+            ['Accept'=>'application/json', 'X-API-KEY'=>$this->c('api_key')]);
+        $json = json_decode($raw, true);
+        if ($err || $http !== 200 || (int)($json['status'] ?? 0) !== 1) {
+            return ['ok'=>false,'http'=>$http,'status'=>$json['status'] ?? null,'message'=>$json['message'] ?? 'خطای ارتباط با SMS.ir'];
+        }
+        $data = $json['data'] ?? null;
+        if ($path === 'credit' || $path === 'line') return ['ok'=>true, $path=>$data];
+        $rows = isset($data['messageId']) ? [$data] : (array)$data;
+        $safe = array_flip(['messageId','deliveryState','deliveryDateTime','sendDateTime','cost']);
+        return ['ok'=>true, 'delivery'=>array_map(fn($row) => array_intersect_key((array)$row, $safe), $rows)];
+    }
+
     private function request(string $route, array $payload): array
     {
         [$http, $resp, $err] = $this->http('POST', 'https://api.sms.ir/v1/send/' . $route,
