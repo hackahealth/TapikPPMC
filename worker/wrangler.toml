@@ -1,6 +1,6 @@
 # Cloudflare Worker — تاپیک — پایش و کنترل پیشرفت پروژه (MCP + رله سرویس‌های مسدود)
 # طراحی و توسعه: یعقوب طیبی
-name = "tapikppmc-relay"
+name = "divine-bonus-1433"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 
