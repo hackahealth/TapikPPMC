@@ -649,8 +649,26 @@ final class ApiController
     /** Body: {settings:{key:value}} — null deletes the value. */
     public function updateSettings(): void
     {
-        $this->staff('admin');
+        $admin = $this->staff('admin');
         $in = (array)($this->body()['settings'] ?? []);
+        // Explicit, non-persistent self-test for admin clients using the settings API.
+        if (array_key_exists('sms_test_otp_self', $in)) {
+            if ($in !== ['sms_test_otp_self' => true] || Settings::get('sms_driver') !== 'smsir') {
+                json_out(['ok' => false, 'error' => 'invalid_sms_test'], 400);
+            }
+            $to = normalize_mobile($admin['mobile']);
+            if (!preg_match('/^09[0-9]{9}$/D', $to)) {
+                json_out(['ok' => false, 'error' => 'invalid_admin_mobile'], 400);
+            }
+            if (DB::value('SELECT COUNT(*) FROM sms_log WHERE created_at > ? AND purpose = ? AND recipients = ?',
+                [gmdate('Y-m-d H:i:s', time() - 60), 'otp_test', $to])) {
+                json_out(['ok' => false, 'error' => 'retry_later'], 429);
+            }
+            $code = (string)random_int(100000, 999999);
+            $result = \App\Sms\SmsManager::send($to, "کد آزمایشی: $code", 'otp_test', $code);
+            AuditLog::write('sms.test', 'settings', null, ['via' => 'api', 'ok' => $result['ok']]);
+            json_out($result);
+        }
         $done = [];
         $bad = [];
         foreach ($in as $k => $v) {
