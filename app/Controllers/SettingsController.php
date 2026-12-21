@@ -43,6 +43,13 @@ final class SettingsController
             $new = $cur;
             foreach ($cls::fields() as $f => [, $type]) {
                 $v = (string)($_POST['sms'][$key][$f] ?? '');
+                if ($key === 'smsir' && $f === 'template_id') {
+                    if (isset($_POST['sms'][$key][$f]) && trim($v) !== (SmsManager::config($key)[$f] ?? '')) {
+                        Settings::set('smsir_template_id', latin_digits(trim($v)));
+                        $changed[] = 'smsir_template_id';
+                    }
+                    continue;
+                }
                 if ($type === 'password' && $v === '') {
                     continue; // keep existing secret when left blank
                 }

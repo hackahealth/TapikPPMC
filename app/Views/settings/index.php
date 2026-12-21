@@ -23,7 +23,7 @@
         <div class="col-12"><label class="form-label">امضای انتهای پیامک</label><input name="sms_signature" class="form-control form-control-sm" value="<?= e(Settings::get('sms_signature')) ?>" placeholder="مثلاً: لغو11"></div>
       </div>
       <div class="accordion" id="smsAcc">
-      <?php foreach (SmsManager::DRIVERS as $k => $c): $cfg = Settings::json('sms_cfg_' . $k); ?>
+      <?php foreach (SmsManager::DRIVERS as $k => $c): $cfg = SmsManager::config($k); ?>
         <div class="accordion-item">
           <h2 class="accordion-header"><button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#sms-<?= $k ?>"><?= e($c::label()) ?><?= Settings::get('sms_driver') === $k ? ' <span class="badge bg-primary ms-2">اصلی</span>' :
               (Settings::get('sms_backup_driver') === $k ? ' <span class="badge bg-secondary ms-2">پشتیبان</span>' : ' <span class="badge bg-light text-dark ms-2">غیرفعال</span>') ?></button></h2>

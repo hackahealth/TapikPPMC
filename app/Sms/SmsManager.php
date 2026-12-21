@@ -16,10 +16,19 @@ final class SmsManager
         'ghasedak'    => Ghasedak::class,
     ];
 
+    public static function config(string $key): array
+    {
+        $cfg = Settings::json('sms_cfg_' . $key);
+        if ($key === 'smsir') {
+            $cfg['template_id'] = Settings::get('smsir_template_id') ?? $cfg['template_id'] ?? '';
+        }
+        return $cfg;
+    }
+
     public static function driver(string $key): ?Driver
     {
         $cls = self::DRIVERS[$key] ?? null;
-        return $cls ? new $cls(Settings::json('sms_cfg_' . $key)) : null;
+        return $cls ? new $cls(self::config($key)) : null;
     }
 
     /** Send via the active panel; on failure fall back to the backup panel. */
