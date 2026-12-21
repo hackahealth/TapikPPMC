@@ -19,6 +19,22 @@ final class SettingsController
         View::render('settings/index', ['title' => 'تنظیمات', 'smsLog' => $smsLog]);
     }
 
+    public function smsCredit(): void
+    {
+        Auth::require('admin');
+        header('Cache-Control: private, no-store');
+        session_write_close();
+        try {
+            $result = SmsManager::driver('smsir')->lookup('credit');
+        } catch (\Throwable $e) {
+            $result = [];
+        }
+        if (empty($result['ok']) || !is_numeric($result['credit'] ?? null)) {
+            json_out(['ok' => false], 502);
+        }
+        json_out(['ok' => true, 'credit' => (float)$result['credit']]);
+    }
+
     public function save(): void
     {
         Auth::require('admin');
