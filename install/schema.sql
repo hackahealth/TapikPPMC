@@ -357,6 +357,15 @@ CREATE TABLE IF NOT EXISTS visit_checks (
   CONSTRAINT fk_vc_visit FOREIGN KEY (visit_id) REFERENCES visits(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Explicit evidence links for checklist observations; never approve the underlying media.
+CREATE TABLE IF NOT EXISTS visit_check_media (
+  check_id INT UNSIGNED NOT NULL,
+  media_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (check_id, media_id),
+  CONSTRAINT fk_vcm_check FOREIGN KEY (check_id) REFERENCES visit_checks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_vcm_media FOREIGN KEY (media_id) REFERENCES visit_media(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- bot
 CREATE TABLE IF NOT EXISTS bot_links (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -622,4 +631,23 @@ CREATE TABLE IF NOT EXISTS visit_reminders (
   created_at DATETIME NOT NULL,
   PRIMARY KEY(plan_id,planned_date,inspector_id,user_id,channel),
   FOREIGN KEY(plan_id) REFERENCES visit_plans(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Immutable direct field approvals; deliberately separate from applicant claims.
+CREATE TABLE IF NOT EXISTS field_progress_approvals (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  project_id INT UNSIGNED NOT NULL,
+  visit_id INT UNSIGNED NOT NULL,
+  wbs_code VARCHAR(20) NOT NULL,
+  observed_date DATE NOT NULL,
+  request_id VARCHAR(64) NOT NULL,
+  token_id BIGINT UNSIGNED NOT NULL,
+  approved_progress DECIMAL(6,2) NOT NULL,
+  previous_progress DECIMAL(6,2) NOT NULL,
+  reason VARCHAR(1000) NOT NULL,
+  approved_by INT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL,
+  UNIQUE KEY uq_fpa_retry (project_id,request_id,wbs_code),
+  KEY idx_fpa_latest (project_id,wbs_code,id),
+  CONSTRAINT fk_fpa_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

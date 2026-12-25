@@ -5,7 +5,7 @@ DirectoryIndex index.php
 <IfModule mod_rewrite.c>
   RewriteEngine On
   # block internal folders
-  RewriteRule ^(app|config|storage|docs)(/|$) - [F,L]
+  RewriteRule ^(app|config|storage|docs|vendor)(/|$) - [F,L]
   RewriteRule ^(build\.sh|composer\.(json|lock)|README\.md|\.git) - [F,L]
   # front controller
   RewriteCond %{REQUEST_FILENAME} !-f

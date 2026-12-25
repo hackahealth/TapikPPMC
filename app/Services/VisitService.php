@@ -191,24 +191,27 @@ final class VisitService
      * A visit recorded afterwards (panel/API) with no live check-in: location is the one given, else the plant's;
      * presence is not verified, so its files stay in quarantine until an admin approves them.
      */
-    public static function createRecorded(array $project, int $inspectorId, string $date, ?float $lat, ?float $lng, string $summary, string $source): int
+    public static function createRecorded(array $project, int $inspectorId, string $date, ?float $lat, ?float $lng, string $summary, string $source, int $actor, int $token): int
     {
-        $given = $lat !== null && $lng !== null;
-        $lat ??= $project['lat'] !== null ? (float)$project['lat'] : 0.0;
-        $lng ??= $project['lng'] !== null ? (float)$project['lng'] : 0.0;
-        $g = $given ? Geo::check($project, $lat, $lng) : ['inside' => false, 'distance' => null];
-        $at = $date . ' ' . (strlen($date) === 10 ? '09:00:00' : '');
-        $id = DB::insert('visits', [
-            'project_id' => $project['id'], 'inspector_id' => $inspectorId, 'source' => $source,
-            'checkin_at' => trim($at), 'checkin_lat' => $lat, 'checkin_lng' => $lng, 'checkin_accuracy' => null,
-            'inside' => $g['inside'] ? 1 : 0, 'distance_m' => $g['distance'], 'checkout_at' => trim($at),
-            'summary' => $summary !== '' ? $summary : null, 'status' => 'submitted', 'created_at' => now_utc(),
-        ]);
-        foreach (DB::all('SELECT c.* FROM checklist_items c WHERE c.is_active = 1 ORDER BY c.wbs_code, c.sort_order') as $c) {
-            DB::insert('visit_checks', ['visit_id' => $id, 'checklist_item_id' => $c['id'], 'wbs_code' => $c['wbs_code'], 'text' => $c['text']]);
-        }
-        AuditLog::write('visit.recorded', 'visit', $id, ['project' => $project['code'], 'date' => $date, 'lat' => $given ? $lat : null, 'lng' => $given ? $lng : null, 'source' => $source]);
-        return $id;
+        return DB::tx(function () use ($project,$inspectorId,$date,$lat,$lng,$summary,$source,$actor,$token) {
+            $given=$lat!==null && $lng!==null;
+            $lat ??= $project['lat']!==null ? (float)$project['lat'] : 0.0;
+            $lng ??= $project['lng']!==null ? (float)$project['lng'] : 0.0;
+            $g=$given ? Geo::check($project,$lat,$lng) : ['distance'=>null];
+            $at=$date.' 09:00:00';
+            // Coordinates supplied by the API do not verify physical presence.
+            $id=DB::insert('visits',[
+                'project_id'=>$project['id'],'inspector_id'=>$inspectorId,'source'=>$source,
+                'checkin_at'=>$at,'checkin_lat'=>$lat,'checkin_lng'=>$lng,'checkin_accuracy'=>null,
+                'inside'=>0,'distance_m'=>$g['distance'],'checkout_at'=>$at,'summary'=>$summary!==''?$summary:null,
+                'status'=>'quarantined','created_at'=>now_utc(),
+            ]);
+            foreach (DB::all('SELECT c.* FROM checklist_items c JOIN project_wbs pw ON pw.project_id=? AND pw.wbs_code=c.wbs_code JOIN wbs_items w ON w.code=c.wbs_code AND w.is_leaf=1 WHERE c.is_active=1 ORDER BY c.wbs_code,c.sort_order',[$project['id']]) as $c) {
+                DB::insert('visit_checks',['visit_id'=>$id,'checklist_item_id'=>$c['id'],'wbs_code'=>$c['wbs_code'],'text'=>$c['text']]);
+            }
+            AuditLog::write('visit.recorded','visit',$id,['project'=>$project['code'],'date'=>$date,'coordinates_supplied'=>$given,'inspector_id'=>$inspectorId,'source'=>$source,'token'=>$token],$actor,true);
+            return $id;
+        });
     }
 
     public static function submit(array $visit, string $summary): void
@@ -229,9 +232,10 @@ final class VisitService
             DB::run('UPDATE visit_media SET quarantine = "approved", decided_by = ?, decided_at = ? WHERE visit_id = ? AND quarantine = "pending"', [$userId, now_utc(), $visit['id']]);
         }
         AuditLog::write($approve ? 'visit.approve' : 'visit.reject', 'visit', (int)$visit['id'], ['note' => $note]);
-        foreach (DB::all('SELECT DISTINCT wbs_code FROM visit_checks WHERE visit_id = ? AND observed_progress IS NOT NULL', [$visit['id']]) as $r) {
+        foreach (DB::all('SELECT wbs_code FROM visit_checks WHERE visit_id = ? AND observed_progress IS NOT NULL UNION SELECT wbs_code FROM field_progress_approvals WHERE visit_id = ?', [$visit['id'],$visit['id']]) as $r) {
             ProgressService::recalcWbs((int)$visit['project_id'], $r['wbs_code']);
         }
+        ProgressService::snapshot((int)$visit['project_id']);
     }
 
     public static function decideMedia(int $mediaId, bool $approve, int $userId, string $note = ''): void
