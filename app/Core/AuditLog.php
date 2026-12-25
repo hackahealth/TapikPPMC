@@ -17,10 +17,10 @@ final class AuditLog
         ]);
     }
 
-    public static function write(string $action, ?string $entity = null, int|string|null $entityId = null, array $details = [], ?int $userId = null): void
+    public static function write(string $action, ?string $entity = null, int|string|null $entityId = null, array $details = [], ?int $userId = null, bool $strict = false): void
     {
         try {
-            DB::tx(function () use ($action, $entity, $entityId, $details, $userId) {
+            $append = function () use ($action, $entity, $entityId, $details, $userId) {
                 $prev = DB::one('SELECT hash FROM activity_log ORDER BY id DESC LIMIT 1 FOR UPDATE');
                 $row = [
                     'prev_hash'  => $prev['hash'] ?? str_repeat('0', 64),
@@ -34,8 +34,10 @@ final class AuditLog
                 ];
                 $row['hash'] = hash('sha256', self::canonical($row));
                 DB::insert('activity_log', $row);
-            });
+            };
+            if (DB::pdo()->inTransaction()) $append(); else DB::tx($append);
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             error_log('AuditLog failure: ' . $e->getMessage());
         }
     }

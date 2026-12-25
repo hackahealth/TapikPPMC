@@ -33,7 +33,7 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.2.2' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.3.1' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const confirmation = { type: 'boolean', enum: [true], description: 'فقط با درخواست صریح کاربر' };
@@ -79,6 +79,21 @@ const TOOLS = [
     call: (a, api) => api('GET', '/projects/' + enc(a.id) + '/progress' + qs(a, ['date'])),
   },
   {
+    name: 'approve_field_progress', description: 'تأیید مستقیم پیشرفت یک یا چند بند WBS بر مبنای بازدید تأییدشده، فقط مدیر/کنترلر با توکن نوشتن و دستور صریح کاربر. تاریخ باید تاریخ بازدید باشد؛ تصمیم جدید حتی اصلاح کاهشی را پایدار ثبت می‌کند. اقلام دیگر تغییر نمی‌کنند.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {
+      id: { type: 'string' }, visit_id: id, date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, confirm: confirmation, request_id: { type: 'string', minLength:16, maxLength:64, description:'Unique idempotency key; reuse only for identical retry' },
+      items: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false,
+        properties: { wbs: { type: 'string' }, progress: { type: 'number', minimum: 0, maximum: 100 }, reason: { type: 'string', minLength: 5, maxLength: 1000 } },
+        required: ['wbs','progress','reason'] } }
+    }, required: ['id','visit_id','date','confirm','request_id','items'] },
+    call: (a, api) => { if (a.confirm !== true) throw new Error('confirm=true required'); const { id, ...b } = a; return api('POST','/projects/'+enc(id)+'/field-progress',b); }
+  },
+  {
+    name: 'get_field_progress_history', description: 'سوابق تصمیمات مستقیم مدیر/کنترلر، درصد قبل و بعد، دلیل، شناسه بازدید و تاریخ',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, limit, after: { type: 'integer', minimum: 0 } }, required: ['id'] },
+    call: (a,api) => api('GET','/projects/'+enc(a.id)+'/field-progress'+qs(a,['limit','after'])),
+  },
+  {
     name: 'get_documents', description: 'مدارک و MDL نیروگاه با وضعیت بررسی',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     call: (a, api) => api('GET', '/projects/' + enc(a.id) + '/documents'),
@@ -89,25 +104,30 @@ const TOOLS = [
     call: (a, api) => api('GET', '/projects/' + enc(a.id) + '/visits'),
   },
   {
-    name: 'get_visit', description: 'جزئیات یک بازدید با فهرست عکس‌ها و فیلم‌ها (شرح، تاریخ، UTM، هش، وضعیت قرنطینه، لینک)',
-    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'شناسه بازدید' }, type: { type: 'string', enum: ['photo', 'video'] } }, required: ['id'] },
-    call: (a, api) => api('GET', '/visits/' + enc(a.id) + qs(a, ['type'])),
+    name: 'get_visit', description: 'جزئیات بازدید و تمام بندهای چک‌لیست، فهرست صفحه‌بندی شده مدیا با نوع و MIME؛ برای متن صورتجلسه get_visit_minutes',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'شناسه بازدید' }, type: { type: 'string', enum: ['photo', 'video', 'audio','text','file'] }, limit, after: { type: 'integer', minimum: 0 } }, required: ['id'] },
+    call: (a, api) => api('GET', '/visits/' + enc(a.id) + qs(a, ['type','limit','after'])),
   },
   {
-    name: 'get_project_gallery', description: 'گالری عکس و فیلم همه بازدیدهای یک نیروگاه، گروه‌بندی‌شده بر اساس بازدید',
-    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'شناسه یا کد نیروگاه' }, type: { type: 'string', enum: ['photo', 'video'] } }, required: ['id'] },
-    call: (a, api) => api('GET', '/projects/' + enc(a.id) + '/gallery' + qs(a, ['type'])),
+    name: 'get_visit_minutes', description: 'صورتجلسه ثبت‌شده با شماره، عنوان، سربرگ، مشاهدات، چک‌لیست، بازرس، تاریخ و لینک چاپ خصوصی؛ مقدار خالی با صفر فرق دارد.',
+    inputSchema: { type: 'object', properties: { id }, required: ['id'] },
+    call: (a,api) => api('GET','/visits/'+enc(a.id)+'/minutes'),
   },
   {
-    name: 'view_visit_media', description: 'نمایش خود عکس بازدید به مدل (حداکثر ۵ مگابایت). برای فیلم فقط لینک برگردانده می‌شود.',
-    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'شناسه فایل (media id)' } }, required: ['id'] },
+    name: 'download_visit_minutes_docx', description: 'نسخه Word واقعی صورتجلسه ثبت‌شده، تا ۵ مگابایت؛ PDF را از صفحه چاپ خصوصی تهیه کنید.',
+    inputSchema: { type: 'object', properties: { id }, required: ['id'] },
+    call: (a,api,raw) => retrieveBinary(raw, '/visits/'+enc(a.id)+'/minutes.docx', 'ppmc://minutes/'+enc(a.id)+'.docx'),
+  },
+  {
+    name: 'get_project_gallery', description: 'گالری صفحه‌بندی شده مدیای نیروگاه، گروه‌بندی شده بر اساس بازدید؛ ادامه با next_after',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'شناسه یا کد نیروگاه' }, type: { type: 'string', enum: ['photo','video','audio','text','file'] }, limit, after: { type: 'integer', minimum: 0 } }, required: ['id'] },
+    call: (a, api) => api('GET', '/projects/' + enc(a.id) + '/gallery' + qs(a, ['type','limit','after'])),
+  },
+  {
+    name: 'view_visit_media', description: 'دریافت محتوای فایل مجاز بازدید تا ۵ مگابایت؛ عکس/صوت مستقیماً و سایر باینری‌ها به شکل resource. برای فایل بزرگ از api_url خصوصی با همان Bearer استفاده کنید.',
+    inputSchema: { type: 'object', properties: { id }, required: ['id'] },
     call: async (a, api, raw) => {
-      const r = await raw('GET', '/media/' + enc(a.id));
-      const type = (r.headers.get('Content-Type') || '').split(';')[0];
-      if (!type.startsWith('image/')) return { __content: [{ type: 'text', text: 'این فایل عکس نیست (' + type + '). لینک: ' + r.url }] };
-      const buf = await r.arrayBuffer();
-      if (buf.byteLength > 5 * 1024 * 1024) return { __content: [{ type: 'text', text: 'حجم عکس بیش از ۵ مگابایت است. لینک: ' + r.url }] };
-      return { __content: [{ type: 'image', data: b64(buf), mimeType: type }, { type: 'text', text: 'media ' + a.id + ' (' + buf.byteLength + ' bytes)' }] };
+      return retrieveBinary(raw, '/media/'+enc(a.id), 'ppmc://media/'+enc(a.id));
     },
   },
   {
@@ -272,6 +292,34 @@ const TOOLS = [
   },
 ];
 
+async function retrieveBinary(raw, path, uri) {
+      const r = await raw('GET', path);
+      const mimeType = (r.headers.get('Content-Type') || 'application/octet-stream').split(';')[0];
+      const cap = 5 * 1024 * 1024;
+      const tooLarge = () => ({ __content: [{ type: 'text', text: 'File exceeds 5 MiB. Retrieve with your authorized Bearer from the private api_url in get_visit; no public link is generated.' }] });
+      if (Number(r.headers.get('Content-Length')) > cap) { await r.body?.cancel(); return tooLarge(); }
+      const chunks = []; let size = 0;
+      const reader = r.body?.getReader();
+      if (!reader) throw new Error('Empty media response');
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > cap) { await reader.cancel(); return tooLarge(); }
+          chunks.push(value);
+        }
+      } finally { reader.releaseLock(); }
+      const buf = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { buf.set(chunk, offset); offset += chunk.byteLength; }
+      const data = b64(buf.buffer);
+      const content = /^image\/(jpeg|png|gif|webp)$/.test(mimeType) ? { type: 'image', data, mimeType }
+        : mimeType.startsWith('audio/') ? { type: 'audio', data, mimeType }
+        : { type: 'resource', resource: { uri, mimeType, blob: data } };
+      return { __content: [content, { type: 'text', text: 'File received (' + size + ' bytes)' }] };
+}
+
 function b64(buf) {
   const bytes = new Uint8Array(buf);
   let s = '';
@@ -324,7 +372,7 @@ async function handleMcp(request, env, pathToken = '') {
     return data;
   };
   const raw = async (method, path) => {
-    const r = await fetch(origin + '/api/v1' + path, { method, headers: { Authorization: auth } });
+    const r = await fetch(origin + '/api/v1' + path, { method, headers: { Authorization: auth }, redirect: 'error' });
     if (!r.ok) {
       let m = 'HTTP ' + r.status;
       try { const d = await r.json(); m = d.message || d.error || m; } catch { /* not json */ }

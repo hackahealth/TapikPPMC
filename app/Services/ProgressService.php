@@ -43,6 +43,10 @@ final class ProgressService
         [$prApproved, $prClaimed] = ProgressReportService::latest($projectId, $wbs);
         if ($prApproved !== null) $approved = max($approved, $prApproved);
         if ($prClaimed !== null) $claimed = max($claimed, $prClaimed);
+        // A direct controller approval is an explicit decision, not an applicant claim.
+        // Keep it authoritative across recalculation, including approved downward corrections.
+        $direct = DB::value('SELECT a.approved_progress FROM field_progress_approvals a JOIN visits v ON v.id=a.visit_id AND v.project_id=a.project_id WHERE a.project_id = ? AND a.wbs_code = ? AND v.status = "approved" AND DATE(v.checkin_at)=a.observed_date ORDER BY a.id DESC LIMIT 1', [$projectId, $wbs]);
+        if ($direct !== null) $approved = (float)$direct;
         $claimed = max($claimed, $approved);
         DB::run('UPDATE project_wbs SET approved_progress = ?, claimed_progress = ?, updated_at = ? WHERE project_id = ? AND wbs_code = ?',
             [round(min(100, $approved), 2), round(min(100, $claimed), 2), now_utc(), $projectId, $wbs]);

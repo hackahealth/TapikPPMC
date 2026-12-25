@@ -33,3 +33,71 @@ for (const name of ['sms_status','sms_credit','sms_lines','sms_history','sms_del
 }
 assert.equal(calls, 14);
 console.log(tools.length, 'tools,', calls, 'mocked calls OK');
+
+// Issues #5–7: exercise actual Streamable HTTP tools/list and tools/call against
+// a synthetic upstream. No production data, no network.
+const exposure = ['approve_field_progress','get_field_progress_history','get_visit_minutes','download_visit_minutes_docx','get_visit','get_project_gallery','view_visit_media'];
+for (const n of exposure) assert(tools.find(t=>t.name===n),n);
+const approve = tools.find(t=>t.name==='approve_field_progress').inputSchema;
+assert(approve.required.includes('confirm') && approve.required.includes('request_id'));
+assert.equal(approve.properties.items.items.properties.progress.minimum,0);
+assert.equal(approve.properties.items.items.properties.progress.maximum,100);
+const args = { id:'LAB-001',visit_id:42,date:'2026-01-02',confirm:true,request_id:'fixture-run-000001',items:[{wbs:'A',progress:0,reason:'synthetic correction'},{wbs:'B',progress:88,reason:'synthetic progress'}] };
+let count=0;
+globalThis.fetch=async (url,opts)=>{
+  count++;
+  assert.equal(url,'https://site.invalid/api/v1/projects/LAB-001/field-progress');
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  assert.equal(opts.method,'POST');
+  const {id,...expected}=args;
+  assert.deepEqual(JSON.parse(opts.body),expected);
+  return Response.json({ok:true,items:[{wbs:'A',approved:0},{wbs:'B',approved:88}],progress:{actual:44}});
+};
+let result=await rpc('tools/call',{name:'approve_field_progress',arguments:{...args,confirm:false}});
+assert(result.isError);
+assert.equal(count,0);
+result=await rpc('tools/call',{name:'approve_field_progress',arguments:args});
+assert.equal(result.structuredContent.items[0].approved,0);
+assert.equal(result.structuredContent.progress.actual,44);
+const paths = [
+  ['get_field_progress_history',{id:'LAB-001',limit:1,after:2},'/projects/LAB-001/field-progress?limit=1&after=2'],
+  ['get_visit_minutes',{id:42},'/visits/42/minutes'],
+  ['get_visit',{id:42,type:'audio',limit:1,after:2},'/visits/42?type=audio&limit=1&after=2'],
+  ['get_project_gallery',{id:'LAB-001',type:'file',limit:10,after:12},'/projects/LAB-001/gallery?type=file&limit=10&after=12'],
+];
+for(const [name,arguments_,path] of paths){
+  globalThis.fetch=async (url,opts)=>{
+    assert.equal(url,'https://site.invalid/api/v1'+path);
+    assert.equal(opts.headers.Authorization,'Bearer test');
+    assert.equal(opts.method,'GET');
+    return Response.json({checks:[{progress:null},{progress:0}],next_after:42});
+  };
+  result=await rpc('tools/call',{name,arguments:arguments_});
+  assert.deepEqual(result.structuredContent.checks,[{progress:null},{progress:0}]);
+}
+const contentTypes=[['image/png','image'],['audio/mpeg','audio'],['video/mp4','resource'],['application/pdf','resource']];
+for(const [mime,type] of contentTypes){
+  globalThis.fetch=async(url,opts)=>{
+    assert.equal(url,'https://site.invalid/api/v1/media/42');
+    assert.equal(opts.headers.Authorization,'Bearer test');
+    assert.equal(opts.redirect,'error');
+    return new Response(new Uint8Array([0,1,2]),{headers:{'Content-Type':mime}});
+  };
+  result=await rpc('tools/call',{name:'view_visit_media',arguments:{id:42}});
+  assert.equal(result.content[0].type,type);
+  assert.equal(type==='resource'?result.content[0].resource.blob:result.content[0].data,'AAEC');
+}
+globalThis.fetch=async()=>new Response(new Uint8Array(5*1024*1024+1),{headers:{'Content-Type':'video/mp4'}});
+result=await rpc('tools/call',{name:'view_visit_media',arguments:{id:42}});
+assert.equal(result.content.length,1); assert(result.content[0].text.includes('exceeds'));
+globalThis.fetch=async()=>Response.json({error:'forbidden'},{status:403});
+result=await rpc('tools/call',{name:'view_visit_media',arguments:{id:42}});
+assert(result.isError); assert.equal(result.content.length,1);
+globalThis.fetch=async(url,opts)=>{
+  assert.equal(url,'https://site.invalid/api/v1/visits/42/minutes.docx');
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  return new Response(new Uint8Array([80,75,3,4]),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}});
+};
+result=await rpc('tools/call',{name:'download_visit_minutes_docx',arguments:{id:42}});
+assert.equal(result.content[0].resource.blob,'UEsDBA==');
+console.log('MCP field approval, minutes, media, pagination, bounded read and 403 tests OK');

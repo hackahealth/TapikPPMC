@@ -115,6 +115,92 @@ final class ApiController
             'history' => DB::all('SELECT snap_date, planned, actual, claimed, spi FROM progress_snapshots WHERE project_id = ? ORDER BY snap_date DESC LIMIT 36', [$p['id']])]);
     }
 
+    /** Direct explicit field approval; separate from applicant report or visit observation. */
+    public function approveFieldProgress(string $id): void
+    {
+        $u = $this->staff();
+        $p = $this->project($id);
+        $b = $this->body();
+        $visit = $b['visit_id'] ?? null;
+        $date = $b['date'] ?? null;
+        $items = $b['items'] ?? null;
+        $requestId = $b['request_id'] ?? null;
+        if (!is_string($requestId) || !preg_match('/^[A-Za-z0-9_-]{16,64}$/D',$requestId) || ($b['confirm'] ?? false) !== true || !is_int($visit) || $visit < 1 ||
+            !is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) ||
+            !checkdate((int)substr($date,5,2), (int)substr($date,8,2), (int)substr($date,0,4)) ||
+            !is_array($items) || !array_is_list($items) || count($items) < 1 || count($items) > 100)
+            json_out(['error' => 'invalid_input'], 422);
+        $clean = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) json_out(['error'=>'invalid_item'],422);
+            $w = $item['wbs'] ?? null;
+            $value = $item['progress'] ?? null;
+            $reason = $item['reason'] ?? null;
+            if (!is_string($w) || $w === '' || strlen($w) > 20 || isset($clean[$w]) ||
+                (!is_int($value) && !is_float($value)) || !is_finite((float)$value) || $value < 0 || $value > 100 ||
+                !is_string($reason) || mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 1000)
+                json_out(['error' => 'invalid_item'], 422);
+            $clean[$w] = ['progress' => round((float)$value,2), 'reason' => trim($reason)];
+        }
+        try {
+            $result = DB::tx(function () use ($p,$u,$visit,$date,$clean,$requestId) {
+                $projectId = (int)$p['id'];
+                DB::one('SELECT id FROM projects WHERE id=? FOR UPDATE', [$projectId]);
+                $v = DB::one('SELECT * FROM visits WHERE id=? AND project_id=? FOR UPDATE', [$visit,$projectId]);
+                if (!$v || $v['status'] !== 'approved' || substr($v['checkin_at'],0,10) !== $date)
+                    throw new \DomainException('approved_visit_and_date_required');
+                $existing = DB::all('SELECT * FROM field_progress_approvals WHERE project_id=? AND request_id=? ORDER BY id',[$projectId,$requestId]);
+                if ($existing) {
+                    if (count($existing)!==count($clean)) throw new \DomainException('request_id_conflict');
+                    $out = [];
+                    foreach ($existing as $row) {
+                        $w = $row['wbs_code'];
+                        if (!isset($clean[$w]) || (int)$row['visit_id']!==$visit || $row['observed_date']!==$date ||
+                            (int)$row['approved_by']!==(int)$u['id'] || (int)$row['token_id']!==(int)$this->token['id'] ||
+                            (float)$row['approved_progress']!==$clean[$w]['progress'] || $row['reason']!==$clean[$w]['reason'])
+                            throw new \DomainException('request_id_conflict');
+                        $out[]=['id'=>(int)$row['id'],'wbs'=>$w,'previous'=>(float)$row['previous_progress'],'approved'=>(float)$row['approved_progress']];
+                    }
+                    $summary=ProgressService::summary($projectId); unset($summary['leaves']);
+                    return ['ok'=>true,'replayed'=>true,'items'=>$out,'progress'=>$summary];
+                }
+                $before = [];
+                foreach ($clean as $w => $item) {
+                    $row = DB::one('SELECT pw.approved_progress FROM project_wbs pw JOIN wbs_items wi ON wi.code=pw.wbs_code WHERE pw.project_id=? AND pw.wbs_code=? AND wi.is_leaf=1 FOR UPDATE', [$projectId,$w]);
+                    if (!$row) throw new \DomainException('unknown_wbs_leaf');
+                    if (!DB::value('SELECT COUNT(*) FROM visit_checks WHERE visit_id=? AND wbs_code=?',[$visit,$w])) throw new \DomainException('wbs_not_in_visit');
+                    $before[$w] = (float)$row['approved_progress'];
+                }
+                $out = [];
+                foreach ($clean as $w => $item) {
+                    $approvalId = DB::insert('field_progress_approvals', ['project_id'=>$projectId,'visit_id'=>$visit,'wbs_code'=>$w,
+                        'observed_date'=>$date,'request_id'=>$requestId,'token_id'=>(int)$this->token['id'],'approved_progress'=>$item['progress'],'previous_progress'=>$before[$w],
+                        'reason'=>$item['reason'],'approved_by'=>(int)$u['id'],'created_at'=>now_utc()]);
+                    ProgressService::recalcWbs($projectId, (string)$w);
+                    $out[] = ['id'=>$approvalId,'wbs'=>(string)$w,'previous'=>$before[$w],'approved'=>$item['progress']];
+                }
+                ProgressService::snapshot($projectId);
+                AuditLog::write('wbs.field_approval','project',$projectId,['visit_id'=>$visit,'date'=>$date,'request_id'=>$requestId,'items'=>$out,'token'=>(int)$this->token['id']],(int)$u['id'],true);
+                $summary = ProgressService::summary($projectId);
+                unset($summary['leaves']);
+                return ['ok'=>true,'items'=>$out,'progress'=>$summary];
+            });
+        } catch (\DomainException $e) { json_out(['error'=>$e->getMessage()],422); }
+        json_out($result);
+    }
+
+    public function fieldProgressHistory(string $id): void
+    {
+        $this->auth();
+        $p = $this->project($id);
+        $limit = max(1,min(100,(int)query('limit',50)));
+        $after = max(0,(int)query('after',0));
+        $rows = DB::all("SELECT a.id,a.project_id,a.visit_id,a.wbs_code,a.observed_date,a.approved_progress,a.previous_progress,a.reason,a.approved_by,a.created_at,u.full_name AS approver FROM field_progress_approvals a LEFT JOIN users u ON u.id=a.approved_by WHERE a.project_id=? AND a.id>? ORDER BY a.id LIMIT " . ($limit+1), [$p['id'],$after]);
+        $more = count($rows)>$limit;
+        $rows = array_slice($rows,0,$limit);
+        json_out(['items'=>$rows,'next_after'=>$more ? (int)end($rows)['id'] : null]);
+    }
+
     public function documents(string $id): void
     {
         $this->auth();
@@ -368,8 +454,8 @@ final class ApiController
     private static function mediaOut(array $m): array
     {
         $base = rtrim((string)Config::get('app.url'), '/');
-        return ['id' => (int)$m['id'], 'visit_id' => $m['visit_id'] !== null ? (int)$m['visit_id'] : null, 'type' => $m['type'], 'caption' => $m['body'],
-            'name' => $m['original_name'], 'size' => $m['size'] !== null ? (int)$m['size'] : null, 'sha256' => $m['sha256'], 'taken_at' => $m['taken_at'],
+        return ['id' => (int)$m['id'], 'project_id' => (int)$m['project_id'], 'mime' => function_exists('mime_content_type') && $m['stored_path'] && is_file(\App\Services\FileStore::path($m['stored_path'])) ? (mime_content_type(\App\Services\FileStore::path($m['stored_path'])) ?: 'application/octet-stream') : null, 'visit_id' => $m['visit_id'] !== null ? (int)$m['visit_id'] : null, 'type' => $m['type'], 'caption' => $m['body'],
+            'has_file' => (bool)$m['stored_path'], 'name' => $m['original_name'], 'size' => $m['size'] !== null ? (int)$m['size'] : null, 'sha256' => $m['sha256'], 'taken_at' => $m['taken_at'],
             'utm' => $m['utm'], 'lat' => $m['lat'], 'lng' => $m['lng'], 'wbs' => $m['wbs_code'], 'source' => $m['source'], 'stamped' => (bool)$m['stamped'],
             'quarantine' => $m['quarantine'], 'quarantine_reason' => $m['quarantine_reason'], 'uploader' => $m['uploader'] ?? null,
             'transcript' => $m['transcript'] ?? null, 'ai_status' => $m['ai_status'] ?? null, 'ai_error' => $m['ai_error'] ?? null,
@@ -382,12 +468,48 @@ final class ApiController
         $this->auth();
         $v = $this->visitRow($id);
         $qf = Auth::is('admin', 'controller') || (int)$v['inspector_id'] === Auth::id() ? '' : ' AND (m.quarantine IN ("none","approved") OR m.user_id = ' . (int)Auth::id() . ')';
-        $tf = in_array(query('type'), ['photo', 'video', 'audio', 'text'], true) ? ' AND m.type = ' . DB::pdo()->quote((string)query('type')) : '';
-        $media = DB::all("SELECT m.*, u.full_name AS uploader FROM visit_media m JOIN users u ON u.id = m.user_id WHERE m.visit_id = ? $qf $tf ORDER BY m.id", [$v['id']]);
+        $tf = in_array(query('type'), ['photo', 'video', 'audio', 'text', 'file'], true) ? ' AND m.type = ' . DB::pdo()->quote((string)query('type')) : '';
+        $limit = max(1,min(100,(int)query('limit',50)));
+        $after = max(0,(int)query('after',0));
+        $media = DB::all("SELECT m.*, u.full_name AS uploader FROM visit_media m JOIN users u ON u.id = m.user_id WHERE m.visit_id = ? AND m.id > ? $qf $tf ORDER BY m.id LIMIT " . ($limit+1), [$v['id'],$after]);
+        $more = count($media)>$limit;
+        $media = array_slice($media,0,$limit);
         json_out(['visit' => array_intersect_key($v, array_flip(['id', 'project_id', 'code', 'name', 'inspector', 'source', 'checkin_at', 'checkout_at', 'inside', 'distance_m', 'status', 'summary', 'review_note'])),
-            'media' => array_map([self::class, 'mediaOut'], $media),
+            'media' => array_map([self::class, 'mediaOut'], $media), 'next_after' => $more ? (int)end($media)['id'] : null,
             'checks' => DB::all('SELECT id, wbs_code AS wbs, text, result, observed_progress AS progress, note FROM visit_checks WHERE visit_id = ? ORDER BY wbs_code, id', [$v['id']]),
             'url' => rtrim((string)Config::get('app.url'), '/') . '/visits/' . $v['id']]);
+    }
+
+    /** Read previously stored minutes without manufacturing a new inspection record. */
+    public function visitMinutes(string $id): void
+    {
+        $this->auth();
+        $v = $this->visitRow($id);
+        $m = DB::one('SELECT * FROM visit_minutes WHERE visit_id=?', [$v['id']]);
+        if (!$m) json_out(['error'=>'minutes_not_recorded'],404);
+        $m['def'] = json_decode((string)$m['definition_json'],true) ?: [];
+        $m['values'] = json_decode((string)$m['values_json'],true) ?: [];
+        $doc = \App\Services\MinutesService::resolve($v,$m);
+        $checks = DB::all('SELECT id,wbs_code AS wbs,text,result,observed_progress AS progress,note FROM visit_checks WHERE visit_id=? ORDER BY wbs_code,id',[$v['id']]);
+        json_out(['visit_id'=>(int)$v['id'],'project_id'=>(int)$v['project_id'],'minutes_no'=>$m['minutes_no'],
+            'inspector'=>$v['inspector'],'checkin_at'=>$v['checkin_at'],'status'=>$v['status'],'summary'=>$v['summary'],
+            'document'=>$doc,'checks'=>$checks,'print_url'=>rtrim((string)Config::get('app.url'),'/').'/visits/'.$v['id'].'/minutes']);
+    }
+
+    public function visitMinutesDocx(string $id): void
+    {
+        $this->auth();
+        $v = $this->visitRow($id);
+        $m = DB::one('SELECT * FROM visit_minutes WHERE visit_id=?',[$v['id']]);
+        if (!$m) json_out(['error'=>'minutes_not_recorded'],404);
+        $m['def'] = json_decode((string)$m['definition_json'],true) ?: [];
+        $m['values'] = json_decode((string)$m['values_json'],true) ?: [];
+        $bytes = \App\Services\MinutesService::docx(\App\Services\MinutesService::resolve($v,$m));
+        header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        header('Content-Disposition: attachment; filename="minutes.docx"');
+        header('Cache-Control: private, no-store');
+        header('Content-Length: '.strlen($bytes));
+        echo $bytes;
     }
 
     /** Photo/video gallery of a plant, grouped by visit. Query: type=photo|video */
@@ -395,25 +517,38 @@ final class ApiController
     {
         $this->auth();
         $p = $this->project($id);
+        $limit = max(1,min(100,(int)query('limit',50)));
+        $after = max(0,(int)query('after',0));
+        $type = query('type');
+        $params = [(int)$p['id'],$after];
+        $where = 'm.project_id=? AND m.id>?';
+        if (in_array($type,['photo','video','audio','text','file'],true)) { $where .= ' AND m.type=?'; $params[]=$type; }
+        if (!Auth::is('admin','controller')) { $where .= ' AND (m.quarantine IN ("none","approved") OR m.user_id=?)'; $params[]=Auth::id(); }
+        if (Auth::is('applicant')) { $where .= ' AND (v.status="approved" OR (m.visit_id IS NULL AND m.user_id=?))'; $params[]=Auth::id(); }
+        $rows = DB::all("SELECT m.*,v.checkin_at,v.status AS visit_status,u.full_name AS uploader,iu.full_name AS inspector
+            FROM visit_media m LEFT JOIN visits v ON v.id=m.visit_id JOIN users u ON u.id=m.user_id LEFT JOIN users iu ON iu.id=v.inspector_id
+            WHERE $where ORDER BY m.id LIMIT " . ($limit+1),$params);
+        $more = count($rows)>$limit;
+        $rows = array_slice($rows,0,$limit);
         $groups = [];
-        foreach (\App\Services\VisitService::gallery((int)$p['id'], query('type')) as $m) {
+        foreach ($rows as $m) {
             $k = (int)$m['visit_id'];
             $groups[$k] ??= ['visit_id' => $k ?: null, 'date' => $m['checkin_at'], 'inspector' => $m['inspector'], 'status' => $m['visit_status'], 'media' => []];
             $groups[$k]['media'][] = self::mediaOut($m);
         }
-        json_out(['project_id' => (int)$p['id'], 'code' => $p['code'], 'visits' => array_values($groups),
-            'url' => rtrim((string)Config::get('app.url'), '/') . '/projects/' . $p['id'] . '/gallery']);
+        json_out(['project_id'=>(int)$p['id'],'code'=>$p['code'],'visits'=>array_values($groups),'next_after'=>$more ? (int)end($rows)['id'] : null,
+            'url'=>rtrim((string)Config::get('app.url'),'/').'/projects/'.$p['id'].'/gallery']);
     }
 
     /** Raw file of a photo/video (same visibility rules as the panel). */
     public function mediaFile(string $id): void
     {
         $this->auth();
-        $m = DB::one('SELECT m.*, v.status AS visit_status FROM visit_media m LEFT JOIN visits v ON v.id = m.visit_id WHERE m.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
+        $m = DB::one('SELECT m.*, v.status AS visit_status, v.inspector_id AS visit_inspector_id FROM visit_media m LEFT JOIN visits v ON v.id = m.visit_id WHERE m.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
         $own = (int)$m['user_id'] === Auth::id();
-        if (!$own && !Auth::canViewProject((int)$m['project_id'])) json_out(['error' => 'forbidden'], 403);
-        if (!$own && !Auth::is('admin', 'controller') && !in_array($m['quarantine'], ['none', 'approved'], true)) json_out(['error' => 'forbidden'], 403);
-        if (!$own && Auth::is('applicant') && $m['visit_status'] !== 'approved') json_out(['error' => 'forbidden'], 403);
+        if (!Auth::canViewProject((int)$m['project_id']) && (int)$m['visit_inspector_id'] !== Auth::id()) json_out(['error' => 'forbidden'], 403);
+        if (!$own && (int)$m['visit_inspector_id'] !== Auth::id() && !Auth::is('admin', 'controller') && !in_array($m['quarantine'], ['none', 'approved'], true)) json_out(['error' => 'forbidden'], 403);
+        if (Auth::is('applicant') && $m['visit_status'] !== 'approved' && !($own && $m['visit_id'] === null)) json_out(['error' => 'forbidden'], 403);
         if (!$m['stored_path']) json_out(['error' => 'no_file'], 404);
         \App\Services\FileStore::send($m['stored_path'], $m['original_name'] ?: 'media', $m['sha256'], true);
     }
@@ -606,7 +741,7 @@ final class ApiController
         if (($this->body()['confirm'] ?? '') !== 'DELETE-ALL') json_out(['error' => 'confirm_required', 'message' => 'برای حذف همه داده‌ها confirm را برابر DELETE-ALL بفرستید.'], 422);
         $backup = \App\Services\BackupService::run('manual');
         if (empty($backup['ok'])) json_out(['error' => 'backup_failed', 'message' => 'پشتیبان‌گیری پیش از حذف ناموفق بود؛ چیزی حذف نشد: ' . ($backup['error'] ?? '')], 500);
-        $tables = ['visit_reminders', 'project_liaisons', 'progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
+        $tables = ['field_progress_approvals', 'visit_reminders', 'project_liaisons', 'progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
             'document_comments', 'document_files', 'document_revisions', 'documents', 'schedule_items', 'schedules', 'progress_snapshots', 'warnings', 'forecasts',
             'satellite_images', 'reports', 'project_wbs', 'project_members', 'projects', 'bot_state', 'otp_codes', 'login_attempts'];
         $counts = [];

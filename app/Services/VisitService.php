@@ -229,9 +229,10 @@ final class VisitService
             DB::run('UPDATE visit_media SET quarantine = "approved", decided_by = ?, decided_at = ? WHERE visit_id = ? AND quarantine = "pending"', [$userId, now_utc(), $visit['id']]);
         }
         AuditLog::write($approve ? 'visit.approve' : 'visit.reject', 'visit', (int)$visit['id'], ['note' => $note]);
-        foreach (DB::all('SELECT DISTINCT wbs_code FROM visit_checks WHERE visit_id = ? AND observed_progress IS NOT NULL', [$visit['id']]) as $r) {
+        foreach (DB::all('SELECT wbs_code FROM visit_checks WHERE visit_id = ? AND observed_progress IS NOT NULL UNION SELECT wbs_code FROM field_progress_approvals WHERE visit_id = ?', [$visit['id'],$visit['id']]) as $r) {
             ProgressService::recalcWbs((int)$visit['project_id'], $r['wbs_code']);
         }
+        ProgressService::snapshot((int)$visit['project_id']);
     }
 
     public static function decideMedia(int $mediaId, bool $approve, int $userId, string $note = ''): void
