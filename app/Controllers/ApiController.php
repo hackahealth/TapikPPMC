@@ -165,20 +165,20 @@ final class ApiController
                     $summary=ProgressService::summary($projectId); unset($summary['leaves']);
                     return ['ok'=>true,'replayed'=>true,'items'=>$out,'progress'=>$summary];
                 }
-                $before = [];
+                $leaves = [];
                 foreach ($clean as $w => $item) {
-                    $row = DB::one('SELECT pw.approved_progress FROM project_wbs pw JOIN wbs_items wi ON wi.code=pw.wbs_code WHERE pw.project_id=? AND pw.wbs_code=? AND wi.is_leaf=1 FOR UPDATE', [$projectId,$w]);
-                    if (!$row) throw new \DomainException('unknown_wbs_leaf');
-                    if (!DB::value('SELECT COUNT(*) FROM visit_checks WHERE visit_id=? AND wbs_code=?',[$visit,$w])) throw new \DomainException('wbs_not_in_visit');
-                    $before[$w] = (float)$row['approved_progress'];
+                    $leaves[$w] = DB::one('SELECT pw.project_id,pw.wbs_code,pw.approved_progress,wi.is_leaf FROM project_wbs pw JOIN wbs_items wi ON wi.code=pw.wbs_code WHERE pw.project_id=? AND pw.wbs_code=? AND wi.is_leaf=1 FOR UPDATE', [$projectId,$w]);
                 }
+                $checks = DB::all('SELECT id,visit_id,wbs_code FROM visit_checks WHERE visit_id=? ORDER BY id FOR UPDATE',[$visit]);
+                $minutes = DB::one('SELECT id,visit_id,definition_json,values_json,updated_at FROM visit_minutes WHERE visit_id=? FOR UPDATE',[$visit]);
+                $validated = \App\Services\FieldProgressEvidenceService::validateBatch($v,$projectId,$date,array_keys($clean),$leaves,$checks,$minutes);
                 $out = [];
                 foreach ($clean as $w => $item) {
                     $approvalId = DB::insert('field_progress_approvals', ['project_id'=>$projectId,'visit_id'=>$visit,'wbs_code'=>$w,
-                        'observed_date'=>$date,'request_id'=>$requestId,'token_id'=>(int)$this->token['id'],'approved_progress'=>$item['progress'],'previous_progress'=>$before[$w],
+                        'observed_date'=>$date,'request_id'=>$requestId,'token_id'=>(int)$this->token['id'],'approved_progress'=>$item['progress'],'previous_progress'=>$validated[$w]['previous'],
                         'reason'=>$item['reason'],'approved_by'=>(int)$u['id'],'created_at'=>now_utc()]);
                     ProgressService::recalcWbs($projectId, (string)$w);
-                    $out[] = ['id'=>$approvalId,'wbs'=>(string)$w,'previous'=>$before[$w],'approved'=>$item['progress']];
+                    $out[] = ['id'=>$approvalId,'wbs'=>(string)$w,'previous'=>$validated[$w]['previous'],'approved'=>$item['progress'],'evidence'=>$validated[$w]['evidence']];
                 }
                 ProgressService::snapshot($projectId);
                 AuditLog::write('wbs.field_approval','project',$projectId,['visit_id'=>$visit,'date'=>$date,'request_id'=>$requestId,'items'=>$out,'token'=>(int)$this->token['id']],(int)$u['id'],true);
