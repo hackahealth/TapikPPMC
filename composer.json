@@ -1,0 +1,14 @@
+{
+  "name": "hackahealth/tapikppmc-pdf",
+  "description": "Optional PDF renderer for stored inspection minutes",
+  "license": "MIT",
+  "require": {
+    "php": ">=8.3",
+    "tecnickcom/tc-lib-pdf": "8.95.3"
+  },
+  "config": {
+    "allow-plugins": false,
+    "platform": {"php": "8.3.0"},
+    "sort-packages": true
+  }
+}

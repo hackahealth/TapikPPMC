@@ -17,10 +17,10 @@ final class AuditLog
         ]);
     }
 
-    public static function write(string $action, ?string $entity = null, int|string|null $entityId = null, array $details = [], ?int $userId = null): void
+    public static function write(string $action, ?string $entity = null, int|string|null $entityId = null, array $details = [], ?int $userId = null, bool $strict = false): void
     {
         try {
-            DB::tx(function () use ($action, $entity, $entityId, $details, $userId) {
+            $append = function () use ($action, $entity, $entityId, $details, $userId) {
                 $prev = DB::one('SELECT hash FROM activity_log ORDER BY id DESC LIMIT 1 FOR UPDATE');
                 $row = [
                     'prev_hash'  => $prev['hash'] ?? str_repeat('0', 64),
@@ -34,8 +34,10 @@ final class AuditLog
                 ];
                 $row['hash'] = hash('sha256', self::canonical($row));
                 DB::insert('activity_log', $row);
-            });
+            };
+            if (DB::pdo()->inTransaction()) $append(); else DB::tx($append);
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             error_log('AuditLog failure: ' . $e->getMessage());
         }
     }
@@ -66,7 +68,7 @@ final class AuditLog
         'mdl.generate' => 'ساخت MDL', 'document.create' => 'ایجاد مدرک', 'document.file' => 'بارگذاری فایل مدرک', 'document.submit' => 'ارسال مدرک (امضا)',
         'document.review' => 'بررسی مدرک', 'document.comment' => 'نظر روی مدرک', 'document.void' => 'ابطال مدرک', 'document.download' => 'دریافت فایل مدرک',
         'evidence.pack' => 'بسته مستندات اثبات', 'file.tamper' => 'عدم تطابق هش فایل',
-        'visit.checkin' => 'ورود به نیروگاه (بازدید)', 'visit.media' => 'ثبت عکس/فیلم/صدا', 'visit.checks' => 'ثبت چک‌لیست', 'visit.rep_confirm' => 'تأیید نماینده متقاضی',
+        'visit.checkin' => 'ورود به نیروگاه (بازدید)', 'visit.media' => 'ثبت عکس/فیلم/صدا', 'visit.checks' => 'ثبت چک‌لیست', 'visit.recorded' => 'ثبت بازدید غیرحضوری', 'visit.reschedule' => 'اصلاح تاریخ بازدید', 'visit.api_report' => 'ویرایش چک‌لیست و گزارش بازدید', 'visit.rep_confirm' => 'تأیید نماینده متقاضی',
         'visit.submit' => 'پایان بازدید', 'visit.review' => 'بررسی بازدید', 'media.decide' => 'تصمیم قرنطینه',
         'visit_plan.generate' => 'ساخت برنامه بازدید', 'visit_plan.approve' => 'تأیید برنامه بازدید', 'visit_plan.add' => 'افزودن بازدید به برنامه', 'visit_plan.update' => 'تغییر برنامه بازدید',
         'bot.link' => 'اتصال ربات', 'bot.unlink' => 'قطع ربات',

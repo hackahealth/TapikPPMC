@@ -16,33 +16,49 @@ final class ProgressService
     /** Recompute approved and claimed progress of a WBS leaf from approved documents and visits. */
     public static function recalcWbs(int $projectId, string $wbs): void
     {
-        $docs = DB::all('SELECT * FROM documents WHERE project_id = ? AND wbs_code = ? AND status <> "void"', [$projectId, $wbs]);
+        // A direct approval establishes an authorized baseline, including zero/downward corrections.
+        // Old evidence must not resurrect on cron; later formal reviews may advance the baseline.
+        // A timestamp tie favors the direct decision (database review timestamps have second precision).
+        $direct = DB::one('SELECT a.approved_progress,a.created_at FROM field_progress_approvals a JOIN visits v ON v.id=a.visit_id AND v.project_id=a.project_id
+                           WHERE a.project_id=? AND a.wbs_code=? AND v.status="approved" AND DATE(v.checkin_at)=a.observed_date ORDER BY a.id DESC LIMIT 1', [$projectId, $wbs]);
+        $after = $direct['created_at'] ?? null;
+        $docs = DB::all('SELECT d.*, r.reviewed_at AS current_reviewed_at FROM documents d LEFT JOIN document_revisions r
+                         ON r.document_id=d.id AND r.rev_no=d.current_rev AND r.status="reviewed"
+                         WHERE d.project_id=? AND d.wbs_code=? AND d.status <> "void"', [$projectId,$wbs]);
         $mdl = array_filter($docs, fn($d) => $d['mdl_code'] !== null);
-        $approved = 0.0;
+        $approved = $direct === null ? 0.0 : (float)$direct['approved_progress'];
         $claimed = 0.0;
+        $eligible = static fn($d) => $after === null || (!empty($d['current_reviewed_at']) && $d['current_reviewed_at'] > $after);
         if ($mdl) {
             $sum = 0.0;
             foreach ($mdl as $d) {
-                $sum += self::designStep($d);
+                // All applicable MDL records remain in denominator: old or merely submitted
+                // evidence cannot inflate a direct correction.
+                if ($eligible($d)) $sum += self::designStep($d);
             }
-            $approved = $sum / count($mdl);
+            $approved = max($approved, $sum / count($mdl));
         }
         foreach ($docs as $d) {
-            if ($d['mdl_code'] === null && in_array($d['status'], ['approved', 'approved_comments'], true)) {
+            if ($eligible($d) && $d['mdl_code'] === null && in_array($d['status'], ['approved', 'approved_comments'], true)) {
                 $approved = max($approved, (float)$d['approved_progress']);
             }
             if (in_array($d['status'], ['submitted', 'approved', 'approved_comments', 'revise'], true)) {
                 $claimed = max($claimed, (float)$d['claimed_progress']);
             }
         }
-        // approved field visits (observed progress recorded by inspector and approved by controller)
-        $obs = (float)DB::value('SELECT MAX(c.observed_progress) FROM visit_checks c JOIN visits v ON v.id = c.visit_id
-                                 WHERE v.project_id = ? AND c.wbs_code = ? AND v.status = "approved"', [$projectId, $wbs]);
-        $approved = max($approved, $obs);
-        // progress reports confirmed by the applicant and reviewed by the consultant
-        [$prApproved, $prClaimed] = ProgressReportService::latest($projectId, $wbs);
-        if ($prApproved !== null) $approved = max($approved, $prApproved);
-        if ($prClaimed !== null) $claimed = max($claimed, $prClaimed);
+        $obsSql = 'SELECT MAX(c.observed_progress) FROM visit_checks c JOIN visits v ON v.id=c.visit_id
+                   WHERE v.project_id=? AND c.wbs_code=? AND v.status="approved"';
+        $params = [$projectId,$wbs];
+        if ($after !== null) { $obsSql .= ' AND v.reviewed_at > ?'; $params[]=$after; }
+        $approved = max($approved,(float)DB::value($obsSql,$params));
+        [$prApproved,$prClaimed] = ProgressReportService::latest($projectId,$wbs);
+        if ($after !== null) {
+            $prApproved = DB::value('SELECT i.approved_progress FROM progress_report_items i JOIN progress_reports r ON r.id=i.report_id
+                                    WHERE r.project_id=? AND i.wbs_code=? AND r.status="reviewed" AND i.approved_progress IS NOT NULL AND r.reviewed_at > ?
+                                    ORDER BY r.reviewed_at DESC,r.id DESC LIMIT 1',[$projectId,$wbs,$after]);
+        }
+        if ($prApproved !== null) $approved = max($approved,(float)$prApproved);
+        if ($prClaimed !== null) $claimed = max($claimed,$prClaimed);
         $claimed = max($claimed, $approved);
         DB::run('UPDATE project_wbs SET approved_progress = ?, claimed_progress = ?, updated_at = ? WHERE project_id = ? AND wbs_code = ?',
             [round(min(100, $approved), 2), round(min(100, $claimed), 2), now_utc(), $projectId, $wbs]);
