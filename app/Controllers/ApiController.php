@@ -15,6 +15,7 @@ use App\Services\ProjectService;
 use App\Services\ProgressService;
 use App\Services\ReportService;
 use App\Services\VisitPlanService;
+use App\Services\VisitManagementService as VMS;
 
 /**
  * REST API v1 (bearer token). Used by the Cloudflare Worker MCP server and by other systems.
@@ -466,7 +467,11 @@ final class ApiController
     public function visit(string $id): void
     {
         $this->auth();
-        $v = $this->visitRow($id);
+        $this->visitResponse($this->visitRow($id));
+    }
+
+    private function visitResponse(array $v): never
+    {
         $qf = Auth::is('admin', 'controller') || (int)$v['inspector_id'] === Auth::id() ? '' : ' AND (m.quarantine IN ("none","approved") OR m.user_id = ' . (int)Auth::id() . ')';
         $tf = in_array(query('type'), ['photo', 'video', 'audio', 'text', 'file'], true) ? ' AND m.type = ' . DB::pdo()->quote((string)query('type')) : '';
         $limit = max(1,min(100,(int)query('limit',50)));
@@ -476,8 +481,19 @@ final class ApiController
         $media = array_slice($media,0,$limit);
         json_out(['visit' => array_intersect_key($v, array_flip(['id', 'project_id', 'code', 'name', 'inspector', 'source', 'checkin_at', 'checkout_at', 'inside', 'distance_m', 'status', 'summary', 'review_note'])),
             'media' => array_map([self::class, 'mediaOut'], $media), 'next_after' => $more ? (int)end($media)['id'] : null,
-            'checks' => DB::all('SELECT id, wbs_code AS wbs, text, result, observed_progress AS progress, note FROM visit_checks WHERE visit_id = ? ORDER BY wbs_code, id', [$v['id']]),
+            'checks' => $this->visitChecks($v),
             'url' => rtrim((string)Config::get('app.url'), '/') . '/visits/' . $v['id']]);
+    }
+
+    private function visitChecks(array $v): array
+    {
+        $checks=DB::all('SELECT id,wbs_code AS wbs,text,result,observed_progress AS progress,note FROM visit_checks WHERE visit_id=? ORDER BY wbs_code,id',[$v['id']]);
+        $filter=Auth::is('admin','controller') || (int)$v['inspector_id']===Auth::id() ? '' : ' AND (m.quarantine IN ("none","approved") OR m.user_id='.(int)Auth::id().')';
+        $links=DB::all('SELECT e.check_id,m.id AS media_id,m.quarantine FROM visit_check_media e JOIN visit_checks c ON c.id=e.check_id JOIN visit_media m ON m.id=e.media_id WHERE c.visit_id=? AND m.visit_id=? AND m.project_id=?'.$filter.' ORDER BY e.check_id,m.id',[$v['id'],$v['id'],$v['project_id']]);
+        $by=[]; foreach ($links as $link) $by[(int)$link['check_id']][]=['id'=>(int)$link['media_id'],'quarantine'=>$link['quarantine']];
+        foreach ($checks as &$c) { $c['progress']=$c['progress']===null?null:(float)$c['progress']; $c['evidence']=$by[(int)$c['id']]??[]; }
+        unset($c);
+        return $checks;
     }
 
     /** Read previously stored minutes without manufacturing a new inspection record. */
@@ -490,7 +506,7 @@ final class ApiController
         $m['def'] = json_decode((string)$m['definition_json'],true) ?: [];
         $m['values'] = json_decode((string)$m['values_json'],true) ?: [];
         $doc = \App\Services\MinutesService::resolve($v,$m);
-        $checks = DB::all('SELECT id,wbs_code AS wbs,text,result,observed_progress AS progress,note FROM visit_checks WHERE visit_id=? ORDER BY wbs_code,id',[$v['id']]);
+        $checks = $this->visitChecks($v);
         json_out(['visit_id'=>(int)$v['id'],'project_id'=>(int)$v['project_id'],'minutes_no'=>$m['minutes_no'],
             'inspector'=>$v['inspector'],'checkin_at'=>$v['checkin_at'],'status'=>$v['status'],'summary'=>$v['summary'],
             'document'=>$doc,'checks'=>$checks,'print_url'=>rtrim((string)Config::get('app.url'),'/').'/visits/'.$v['id'].'/minutes']);
@@ -613,29 +629,42 @@ final class ApiController
         json_out(['ok' => true] + $r);
     }
 
-    /**
-     * Write the visit report (draft until reviewed). Body: {summary?, mode?: replace|append, checks?: [{wbs, result: ok|nok|na, progress?, note?}]}
-     * Admin, controller, or the visit's inspector; not on approved/rejected visits.
-     */
+    /** Atomic checklist/summary amendment; it never approves progress. */
     public function visitReport(string $id): void
     {
-        $u = $this->auth('write');
-        $v = $this->visitRow($id);
-        if (!\App\Services\VisitService::canAddMedia($v)) json_out(['error' => 'forbidden'], 403);
-        if (in_array($v['status'], ['approved', 'rejected'], true)) json_out(['error' => 'not_editable', 'status' => $v['status']], 409);
-        $b = $this->body();
-        $done = [];
-        if (isset($b['summary']) && trim((string)$b['summary']) !== '') {
-            $sum = trim((string)$b['summary']);
-            if (($b['mode'] ?? 'replace') === 'append' && trim((string)$v['summary']) !== '') $sum = trim((string)$v['summary']) . "\n\n" . $sum;
-            DB::update('visits', ['summary' => $sum], 'id = ?', [$v['id']]);
-            $done[] = 'summary';
-        }
-        if (!empty($b['checks']) && is_array($b['checks'])) {
-            $done = array_merge($done, \App\Services\AudioReport::apply($v, ['checks' => $b['checks']]));
-        }
-        AuditLog::write('visit.api_report', 'visit', (int)$v['id'], ['updated' => $done, 'token' => (int)$this->token['id']], (int)$u['id']);
-        $this->visit((string)$v['id']);
+        $this->updateVisitReport($id,$this->body());
+    }
+
+    /** Dedicated single/batch checklist entry point, sharing all report validation. */
+    public function setVisitChecks(string $id): void
+    {
+        $b=$this->body();
+        if (array_keys($b)!==['checks']) json_out(['error'=>'bad_checks'],422);
+        $this->updateVisitReport($id,$b);
+    }
+
+    private function updateVisitReport(string $id, array $b): never
+    {
+        $u=$this->auth('write');
+        if (!ctype_digit($id) || (int)$id<1) json_out(['error'=>'bad_id'],422);
+        try { VMS::updateReport((int)$id,$b,(int)$u['id'],(int)$this->token['id']); }
+        catch (\DomainException $e) { json_out(['error'=>$e->getMessage()],422); }
+        catch (\OutOfBoundsException $e) { json_out(['error'=>'not_found'],404); }
+        catch (\UnexpectedValueException $e) { json_out(['error'=>$e->getMessage()],$e->getMessage()==='forbidden'?403:409); }
+        $this->visitResponse($this->visitRow($id));
+    }
+
+    public function rescheduleVisit(string $id): void
+    {
+        $u=$this->auth('write');
+        if (!ctype_digit($id) || (int)$id<1) json_out(['error'=>'bad_id'],422);
+        $b=$this->body();
+        if (array_diff(array_keys($b),['date','reason']) || !is_string($b['reason']??null) || trim($b['reason'])==='' || mb_strlen($b['reason'])>500) json_out(['error'=>'reason_required'],422);
+        try { VMS::reschedule((int)$id,VMS::date($b['date']??null),trim($b['reason']),(int)$u['id'],(int)$this->token['id']); }
+        catch (\DomainException $e) { json_out(['error'=>$e->getMessage()],422); }
+        catch (\OutOfBoundsException $e) { json_out(['error'=>'not_found'],404); }
+        catch (\UnexpectedValueException $e) { json_out(['error'=>$e->getMessage()],$e->getMessage()==='forbidden'?403:409); }
+        $this->visitResponse($this->visitRow($id));
     }
 
     /** Set up the Bale/Telegram bot (admin): {platform: bale|telegram, token?, username?} → saves and registers the webhook. */
@@ -655,24 +684,34 @@ final class ApiController
             'info' => $bot->call('getWebhookInfo')['result'] ?? null]);
     }
 
-    /** Record a visit afterwards (write): {date (Gregorian or Jalali), summary?, lat?, lng?, inspector_id?} — admin/controller, or an inspector for himself. */
+    /** Record a claimed past visit, never live GPS or WBS approval. */
     public function createVisit(string $id): void
     {
-        $u = $this->auth('write');
-        if (!Auth::is('admin', 'controller', 'inspector')) json_out(['error' => 'forbidden'], 403);
-        $p = $this->project($id);
+        $u=$this->auth('write');
+        if (!Auth::is('admin','controller','inspector')) json_out(['error'=>'forbidden'],403);
+        // Resolve exact code or canonical numeric ID, never PHP's partial integer cast.
+        $byCode=DB::one('SELECT * FROM projects WHERE code=?',[$id]);
+        $byId=ctype_digit($id) && (int)$id>0 ? DB::one('SELECT * FROM projects WHERE id=?',[(int)$id]) : null;
+        if ($byCode && $byId && (int)$byCode['id']!==(int)$byId['id']) json_out(['error'=>'ambiguous_project'],422);
+        $p=$byCode??$byId??json_out(['error'=>'not_found'],404);
+        if (!Auth::canViewProject((int)$p['id'])) json_out(['error'=>'forbidden'],403);
         if (!empty($p['monitoring_paused'])) json_out(['error'=>'monitoring_paused'],422);
-        $b = $this->body();
-        $date = trim((string)($b['date'] ?? ''));
-        $date = $date === '' ? date('Y-m-d') : (preg_match('/^(19|20)\d{2}-\d{2}-\d{2}$/', $date) ? $date : Jalali::parse(latin_digits($date)));
-        if (!$date) json_out(['error' => 'bad_date'], 400);
-        $insp = (int)$u['id'];
-        if (!empty($b['inspector_id']) && Auth::is('admin', 'controller')) {
-            $insp = (int)(DB::value('SELECT id FROM users WHERE id = ? AND is_active = 1', [(int)$b['inspector_id']]) ?: $insp);
+        $b=$this->body();
+        if (array_diff(array_keys($b),['date','summary','lat','lng','inspector_id'])) json_out(['error'=>'bad_visit'],422);
+        try { $date=VMS::date($b['date']??null); [$lat,$lng]=VMS::coordinates($b); }
+        catch (\DomainException $e) { json_out(['error'=>$e->getMessage()],422); }
+        if (array_key_exists('summary',$b) && (!is_string($b['summary']) || mb_strlen($b['summary'])>20000)) json_out(['error'=>'bad_summary'],422);
+        $insp=(int)$u['id'];
+        if (array_key_exists('inspector_id',$b)) {
+            if (!is_int($b['inspector_id']) || $b['inspector_id']<1) json_out(['error'=>'bad_inspector'],422);
+            $insp=$b['inspector_id'];
+            if (Auth::is('inspector') && $insp!==(int)$u['id']) json_out(['error'=>'forbidden'],403);
+            $i=DB::one('SELECT id,role FROM users WHERE id=? AND is_active=1',[$insp]);
+            if (!$i || (!in_array($i['role'],['admin','controller','inspector'],true))) json_out(['error'=>'bad_inspector'],422);
+            if ($i['role']==='inspector' && !DB::value('SELECT COUNT(*) FROM project_members WHERE project_id=? AND user_id=?',[$p['id'],$insp]) && !DB::value('SELECT COUNT(*) FROM visit_plans WHERE project_id=? AND inspector_id=? AND planned_date=? AND status="approved"',[$p['id'],$insp,$date])) json_out(['error'=>'inspector_outside_project'],422);
         }
-        $num = fn($k) => isset($b[$k]) && is_numeric($b[$k]) ? (float)$b[$k] : null;
-        $vid = \App\Services\VisitService::createRecorded($p, $insp, $date, $num('lat'), $num('lng'), trim((string)($b['summary'] ?? '')), 'api');
-        $this->visit((string)$vid);
+        $vid=\App\Services\VisitService::createRecorded($p,$insp,$date,$lat,$lng,trim($b['summary']??''),'api',(int)$u['id'],(int)$this->token['id']);
+        $this->visitResponse($this->visitRow((string)$vid));
     }
 
     /** Create or update a user. Body: {username, full_name, role, mobile?, organization?, password?, is_active?, project_ids?:[...]} — admin only. */
@@ -741,7 +780,7 @@ final class ApiController
         if (($this->body()['confirm'] ?? '') !== 'DELETE-ALL') json_out(['error' => 'confirm_required', 'message' => 'برای حذف همه داده‌ها confirm را برابر DELETE-ALL بفرستید.'], 422);
         $backup = \App\Services\BackupService::run('manual');
         if (empty($backup['ok'])) json_out(['error' => 'backup_failed', 'message' => 'پشتیبان‌گیری پیش از حذف ناموفق بود؛ چیزی حذف نشد: ' . ($backup['error'] ?? '')], 500);
-        $tables = ['field_progress_approvals', 'visit_reminders', 'project_liaisons', 'progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
+        $tables = ['field_progress_approvals', 'visit_reminders', 'project_liaisons', 'progress_report_files', 'progress_report_items', 'progress_reports', 'visit_minutes', 'visit_check_media', 'visit_checks', 'visit_media', 'visits', 'visit_plans',
             'document_comments', 'document_files', 'document_revisions', 'documents', 'schedule_items', 'schedules', 'progress_snapshots', 'warnings', 'forecasts',
             'satellite_images', 'reports', 'project_wbs', 'project_members', 'projects', 'bot_state', 'otp_codes', 'login_attempts'];
         $counts = [];
@@ -917,7 +956,9 @@ final class ApiController
                 '/projects/{id}/visits' => $get('بازدیدها و برنامه بازدید', $idp) + ['post' => $post('ثبت بازدید {date, summary, lat, lng, inspector_id} (write)')],
                 '/projects/{id}/gallery' => $get('گالری عکس و فیلم بازدیدهای نیروگاه', $idp),
                 '/media/{id}/transcribe' => ['post' => $post('تبدیل گزارش صوتی به متن و پیش‌نویس گزارش بازدید {apply} (write)')],
-                '/visits/{id}/report' => ['post' => $post('نوشتن گزارش بازدید {summary, mode, checks:[{wbs,result,progress,note}]} (write)')],
+                '/visits/{id}/report' => ['post' => $post('ویرایش اتمیک گزارش {summary, mode, checks:[{check_id,wbs,result,progress,note,evidence_ids}]} (write)')],
+                '/visits/{id}/checks' => ['post' => $post('ویرایش اتمیک چک‌لیست {checks:[{check_id,wbs,result,progress,note,evidence_ids}]} (write)')],
+                '/visits/{id}/reschedule' => ['post' => $post('اصلاح تاریخ بازدید ثبت‌شده و در انتظار بررسی {date,reason} (write)')],
                 '/media/{id}' => $get('فایل عکس/فیلم', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
                 '/media/{id}/decide' => ['post' => $post('تصمیم درباره فایل قرنطینه {decision, note} (write، مدیر)')],
                 '/users' => ['post' => $post('ساخت/ویرایش کاربر {username, full_name, role, mobile, password, project_ids} (write، مدیر)')],

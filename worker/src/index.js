@@ -33,7 +33,7 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.3.1' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.3.2' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const confirmation = { type: 'boolean', enum: [true], description: 'فقط با درخواست صریح کاربر' };
@@ -131,9 +131,19 @@ const TOOLS = [
     },
   },
   {
-    name: 'create_visit', description: 'ثبت بازدید (بدون حضور زنده) برای افزودن عکس/فیلم؛ date میلادی YYYY-MM-DD یا شمسی 1405/09/28. حضور تأییدنشده است و فایل‌ها تا تأیید مدیر در قرنطینه می‌مانند (بارگذاری مدیر خودکار تأیید می‌شود). نیاز به دسترسی نوشتن.',
-    inputSchema: { type: 'object', properties: { project_id: { type: 'string', description: 'شناسه یا کد نیروگاه' }, date: { type: 'string' }, summary: { type: 'string' }, lat: { type: 'number' }, lng: { type: 'number' }, inspector_id: { type: 'integer' } }, required: ['project_id'] },
+    name: 'create_visit', description: 'ثبت بازدید گذشته (بدون تأیید حضور زنده) برای پروژه و بازرس مجاز. تاریخ میلادی یا شمسی؛ بازدید در قرنطینه تا تأیید مدیر. نیاز به دسترسی نوشتن.',
+    inputSchema: { type: 'object', properties: { project_id: { type: 'string', description: 'شناسه یا کد نیروگاه' }, date: { type: 'string' }, summary: { type: 'string', maxLength: 20000 }, lat: { type: 'number', minimum: -90, maximum: 90 }, lng: { type: 'number', minimum: -180, maximum: 180 }, inspector_id: { type: 'integer', minimum: 1 } }, required: ['project_id','date'] },
     call: (a, api) => { const { project_id, ...b } = a; return api('POST', '/projects/' + enc(project_id) + '/visits', b); },
+  },
+  {
+    name: 'reschedule_visit', description: 'اصلاح تاریخ بازدید ثبت‌شده غیرحضوری و تأییدنشده؛ حفظ شناسه و شواهد، بدون تغییر تاریخ واقعی مدیا/GPS. دلیل الزامی؛ تاریخ آینده یا بازدید تأییدشده مجاز نیست.',
+    inputSchema: { type:'object', properties:{id:{type:'integer',minimum:1},date:{type:'string'},reason:{type:'string',minLength:1,maxLength:500}},required:['id','date','reason'] },
+    call: (a, api) => { const {id,...b}=a; return api('POST','/visits/'+enc(id)+'/reschedule',b); },
+  },
+  {
+    name: 'set_visit_checks', description: 'ثبت یا ویرایش تکی/جمعی مشاهده چک‌لیست با شناسه ردیف و WBS. صفر با null متفاوت است؛ evidence_ids شناسه مدیای همین بازدید و بند است. هیچ پیشرفت یا مدیایی تأیید نمی‌شود. کل دسته اتمیک است.',
+    inputSchema: {type:'object',properties:{id:{type:'integer',minimum:1},checks:{type:'array',minItems:1,maxItems:200,items:{type:'object',properties:{check_id:{type:'integer',minimum:1},wbs:{type:'string'},result:{type:'string',enum:['ok','nok','na']},progress:{type:['number','null'],minimum:0,maximum:100},note:{type:['string','null'],maxLength:500},evidence_ids:{type:'array',maxItems:50,items:{type:'integer',minimum:1}}},required:['check_id','wbs']}}},required:['id','checks']},
+    call: (a, api) => { const {id,...b}=a; return api('POST','/visits/'+enc(id)+'/checks',b); },
   },
   {
     name: 'upload_visit_media', description: 'بارگذاری عکس، فیلم یا گزارش صوتی (مثلاً ساخته یا انتخاب‌شده توسط هوش مصنوعی) در گالری یک بازدید. یکی از data_base64 یا url لازم است. تاریخ و UTM روی عکس درج و هش ثبت می‌شود. حداکثر ۲۵ مگابایت. نیاز به دسترسی نوشتن.',
@@ -176,12 +186,12 @@ const TOOLS = [
     call: (a, api) => api('POST', '/media/' + enc(a.id) + '/transcribe', { apply: a.apply !== false }),
   },
   {
-    name: 'write_visit_report', description: 'نوشتن گزارش نهایی بازدید (پیش‌نویس تا تأیید مدیر): summary متن گزارش، mode=replace|append، checks=[{wbs, result: ok|nok|na, progress, note}]. فقط از مشاهدات واقعی (متن صدا، عکس‌ها، یادداشت‌ها) استفاده کنید.',
+    name: 'write_visit_report', description: 'نوشتن گزارش نهایی بازدید (پیش‌نویس تا تأیید مدیر): summary متن گزارش، mode=replace|append، checks=[{check_id,wbs,result,progress,note,evidence_ids}]; در WBS چندردیفی شناسه ردیف الزامی. فقط از مشاهدات واقعی (متن صدا، عکس‌ها، یادداشت‌ها) استفاده کنید.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'integer', description: 'شناسه بازدید' }, summary: { type: 'string' }, mode: { type: 'string', enum: ['replace', 'append'] },
-        checks: { type: 'array', items: { type: 'object', properties: { wbs: { type: 'string' }, result: { type: 'string', enum: ['ok', 'nok', 'na'] }, progress: { type: 'number' }, note: { type: 'string' } }, required: ['wbs'] } },
+        checks: { type: 'array', maxItems:200, items: { type: 'object', properties: { check_id:{type:'integer',minimum:1}, wbs: { type: 'string' }, result: { type: 'string', enum: ['ok', 'nok', 'na'] }, progress: { type: ['number','null'], minimum:0,maximum:100 }, note: { type: ['string','null'],maxLength:500 }, evidence_ids:{type:'array',maxItems:50,items:{type:'integer',minimum:1}} }, required: ['wbs'] } },
       },
       required: ['id'],
     },

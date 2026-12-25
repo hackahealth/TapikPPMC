@@ -357,6 +357,15 @@ CREATE TABLE IF NOT EXISTS visit_checks (
   CONSTRAINT fk_vc_visit FOREIGN KEY (visit_id) REFERENCES visits(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Explicit evidence links for checklist observations; never approve the underlying media.
+CREATE TABLE IF NOT EXISTS visit_check_media (
+  check_id INT UNSIGNED NOT NULL,
+  media_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (check_id, media_id),
+  CONSTRAINT fk_vcm_check FOREIGN KEY (check_id) REFERENCES visit_checks(id) ON DELETE CASCADE,
+  CONSTRAINT fk_vcm_media FOREIGN KEY (media_id) REFERENCES visit_media(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- bot
 CREATE TABLE IF NOT EXISTS bot_links (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
