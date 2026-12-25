@@ -80,7 +80,7 @@ for(const [mime,type] of contentTypes){
   globalThis.fetch=async(url,opts)=>{
     assert.equal(url,'https://site.invalid/api/v1/media/42');
     assert.equal(opts.headers.Authorization,'Bearer test');
-    assert.equal(opts.redirect,'error');
+    assert.equal(opts.redirect,'manual');
     return new Response(new Uint8Array([0,1,2]),{headers:{'Content-Type':mime}});
   };
   result=await rpc('tools/call',{name:'view_visit_media',arguments:{id:42}});
@@ -138,7 +138,7 @@ console.log('MCP visit creation, reschedule, atomic batch/null-vs-zero and read-
 globalThis.fetch=async(url,opts)=>{
   assert.equal(url,'https://site.invalid/api/v1/visits/42/minutes.pdf');
   assert.equal(opts.headers.Authorization,'Bearer test');
-  assert.equal(opts.redirect,'error');
+  assert.equal(opts.redirect,'manual');
   return new Response(new TextEncoder().encode('%PDF-1.7 fixture'),{headers:{'Content-Type':'application/pdf'}});
 };
 result=await rpc('tools/call',{name:'download_visit_minutes_pdf',arguments:{id:42}});
@@ -149,3 +149,27 @@ result=await rpc('tools/call',{name:'download_visit_minutes_pdf',arguments:{id:4
 assert(result.isError);
 assert.equal(result.content.length,1);
 console.log('Minutes PDF binary transport and explicit unavailable response OK');
+
+// Cloudflare-compatible mode and fail-closed behavior on every redirected private binary.
+for (const name of ['view_visit_media','download_visit_minutes_docx','download_visit_minutes_pdf']) {
+  for (const status of [300,301,302,303,304,305,307,308,399]) {
+    let calls=0;
+    globalThis.fetch=async (url,opts)=>{
+      calls++;
+      assert.equal(calls,1,'must not follow redirects');
+      assert(url.startsWith('https://site.invalid/api/v1/'));
+      assert.equal(opts.headers.Authorization,'Bearer test');
+      assert.equal(opts.redirect,'manual');
+      const body=status===304?null:new TextEncoder().encode('%PDF-1.7 redirected-content');
+      return new Response(body,{status,headers:{Location:'https://other.invalid/private', 'Content-Type':'application/pdf'}});
+    };
+    result=await rpc('tools/call',{name,arguments:{id:42}});
+    assert.equal(calls,1);
+    assert(result.isError);
+    assert.equal(result.content.length,1);
+    assert.equal(result.content[0].type,'text');
+    assert(result.content[0].text.includes('redirect refused'));
+    assert(!result.content[0].text.includes('other.invalid'));
+  }
+}
+console.log('27 private binary redirect cases refused without following Location or returning binary');

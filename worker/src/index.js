@@ -387,7 +387,13 @@ async function handleMcp(request, env, pathToken = '') {
     return data;
   };
   const raw = async (method, path) => {
-    const r = await fetch(origin + '/api/v1' + path, { method, headers: { Authorization: auth }, redirect: 'error' });
+    // Cloudflare Workers accepts manual without requiring fetch_redirect_error.
+    // Never follow a redirect with the private Bearer credential or expose its Location.
+    const r = await fetch(origin + '/api/v1' + path, { method, headers: { Authorization: auth }, redirect: 'manual' });
+    if (r.status >= 300 && r.status < 400) {
+      await r.body?.cancel();
+      throw new Error('Upstream redirect refused (HTTP ' + r.status + ')');
+    }
     if (!r.ok) {
       let m = 'HTTP ' + r.status;
       try { const d = await r.json(); m = d.message || d.error || m; } catch { /* not json */ }
