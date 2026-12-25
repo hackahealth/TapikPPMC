@@ -33,7 +33,7 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.3.2' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.3.3' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const confirmation = { type: 'boolean', enum: [true], description: 'فقط با درخواست صریح کاربر' };
@@ -79,7 +79,7 @@ const TOOLS = [
     call: (a, api) => api('GET', '/projects/' + enc(a.id) + '/progress' + qs(a, ['date'])),
   },
   {
-    name: 'approve_field_progress', description: 'تأیید مستقیم پیشرفت یک یا چند بند WBS بر مبنای بازدید تأییدشده، فقط مدیر/کنترلر با توکن نوشتن و دستور صریح کاربر. تاریخ باید تاریخ بازدید باشد؛ تصمیم جدید حتی اصلاح کاهشی را پایدار ثبت می‌کند. اقلام دیگر تغییر نمی‌کنند.',
+    name: 'approve_field_progress', description: 'تأیید مستقیم پیشرفت یک یا چند بند WBS بر مبنای بازدید تأییدشده، فقط مدیر/کنترلر با توکن نوشتن و دستور صریح کاربر. تاریخ باید تاریخ بازدید باشد؛ بند باید در چک‌لیست یا مشاهده غیرخالی ذخیره‌شده صورتجلسه همان بازدید ثبت شده باشد. تصمیم جدید حتی اصلاح کاهشی را پایدار ثبت می‌کند. اقلام دیگر تغییر نمی‌کنند.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {
       id: { type: 'string' }, visit_id: id, date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, confirm: confirmation, request_id: { type: 'string', minLength:16, maxLength:64, description:'Unique idempotency key; reuse only for identical retry' },
       items: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false,
