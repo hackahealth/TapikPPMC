@@ -114,9 +114,14 @@ const TOOLS = [
     call: (a,api) => api('GET','/visits/'+enc(a.id)+'/minutes'),
   },
   {
-    name: 'download_visit_minutes_docx', description: 'نسخه Word واقعی صورتجلسه ثبت‌شده، تا ۵ مگابایت؛ PDF را از صفحه چاپ خصوصی تهیه کنید.',
+    name: 'download_visit_minutes_docx', description: 'نسخه Word واقعی صورتجلسه ثبت‌شده، تا ۵ مگابایت؛ برای PDF از download_visit_minutes_pdf استفاده کنید.',
     inputSchema: { type: 'object', properties: { id }, required: ['id'] },
     call: (a,api,raw) => retrieveBinary(raw, '/visits/'+enc(a.id)+'/minutes.docx', 'ppmc://minutes/'+enc(a.id)+'.docx'),
+  },
+  {
+    name: 'download_visit_minutes_pdf', description: 'فایل PDF واقعی صورتجلسه ذخیره‌شده با همان مجوز مشاهده بازدید؛ خطای 503 یعنی موتور PDF نصب نشده است و نسخه Word یا چاپ خصوصی جایگزین است.',
+    inputSchema: { type: 'object', properties: { id }, required: ['id'] },
+    call: (a,api,raw) => retrieveBinary(raw, '/visits/'+enc(a.id)+'/minutes.pdf', 'ppmc://minutes/'+enc(a.id)+'.pdf'),
   },
   {
     name: 'get_project_gallery', description: 'گالری صفحه‌بندی شده مدیای نیروگاه، گروه‌بندی شده بر اساس بازدید؛ ادامه با next_after',

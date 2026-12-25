@@ -182,6 +182,7 @@ $r->post('/api/v1/projects/{id}/field-progress', [ApiController::class, 'approve
 $r->get('/api/v1/projects/{id}/field-progress', [ApiController::class, 'fieldProgressHistory']);
 $r->get('/api/v1/visits/{id}/minutes', [ApiController::class, 'visitMinutes']);
 $r->get('/api/v1/visits/{id}/minutes.docx', [ApiController::class, 'visitMinutesDocx']);
+$r->get('/api/v1/visits/{id}/minutes.pdf', [ApiController::class, 'visitMinutesPdf']);
 $r->get('/api/v1/projects/{id}/documents', [ApiController::class, 'documents']);
 $r->get('/api/v1/projects/{id}/visits', [ApiController::class, 'visits']);
 $r->post('/api/v1/projects/{id}/visits', [ApiController::class, 'createVisit']);
