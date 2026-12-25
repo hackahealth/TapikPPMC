@@ -493,7 +493,7 @@ final class ApiController
         $checks = DB::all('SELECT id,wbs_code AS wbs,text,result,observed_progress AS progress,note FROM visit_checks WHERE visit_id=? ORDER BY wbs_code,id',[$v['id']]);
         json_out(['visit_id'=>(int)$v['id'],'project_id'=>(int)$v['project_id'],'minutes_no'=>$m['minutes_no'],
             'inspector'=>$v['inspector'],'checkin_at'=>$v['checkin_at'],'status'=>$v['status'],'summary'=>$v['summary'],
-            'document'=>$doc,'checks'=>$checks,'print_url'=>rtrim((string)Config::get('app.url'),'/').'/visits/'.$v['id'].'/minutes']);
+            'document'=>$doc,'checks'=>$checks,'pdf_available'=>\App\Services\MinutesPdfService::available(),'pdf_api_url'=>rtrim((string)Config::get('app.url'),'/').'/api/v1/visits/'.$v['id'].'/minutes.pdf','print_url'=>rtrim((string)Config::get('app.url'),'/').'/visits/'.$v['id'].'/minutes']);
     }
 
     public function visitMinutesDocx(string $id): void
@@ -508,6 +508,28 @@ final class ApiController
         header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         header('Content-Disposition: attachment; filename="minutes.docx"');
         header('Cache-Control: private, no-store');
+        header('Content-Length: '.strlen($bytes));
+        echo $bytes;
+    }
+
+    /** Actual PDF, generated from the same immutable template and values as the print view. */
+    public function visitMinutesPdf(string $id): void
+    {
+        $this->auth();
+        $v = $this->visitRow($id);
+        $m = DB::one('SELECT * FROM visit_minutes WHERE visit_id=?',[$v['id']]);
+        if (!$m) json_out(['error'=>'minutes_not_recorded'],404);
+        if (!\App\Services\MinutesPdfService::available()) json_out(['error'=>'minutes_pdf_renderer_unavailable','message'=>'PDF requires PHP 8.3+ and a package with prebuilt renderer/fonts; use private print or DOCX meanwhile.'],503);
+        $m['def'] = json_decode((string)$m['definition_json'],true) ?: [];
+        $m['values'] = json_decode((string)$m['values_json'],true) ?: [];
+        try {
+            $bytes = \App\Services\MinutesPdfService::render(\App\Services\MinutesService::resolve($v,$m),(string)$m['minutes_no']);
+        } catch (\LengthException) { json_out(['error'=>'minutes_pdf_input_too_large'],413); }
+          catch (\Throwable $e) { error_log('minutes PDF rendering failed'); json_out(['error'=>'minutes_pdf_render_error'],503); }
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="minutes.pdf"');
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
         header('Content-Length: '.strlen($bytes));
         echo $bytes;
     }

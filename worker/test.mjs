@@ -36,7 +36,7 @@ console.log(tools.length, 'tools,', calls, 'mocked calls OK');
 
 // Issues #5–7: exercise actual Streamable HTTP tools/list and tools/call against
 // a synthetic upstream. No production data, no network.
-const exposure = ['approve_field_progress','get_field_progress_history','get_visit_minutes','download_visit_minutes_docx','get_visit','get_project_gallery','view_visit_media'];
+const exposure = ['approve_field_progress','get_field_progress_history','get_visit_minutes','download_visit_minutes_docx','download_visit_minutes_pdf','get_visit','get_project_gallery','view_visit_media'];
 for (const n of exposure) assert(tools.find(t=>t.name===n),n);
 const approve = tools.find(t=>t.name==='approve_field_progress').inputSchema;
 assert(approve.required.includes('confirm') && approve.required.includes('request_id'));
@@ -101,3 +101,18 @@ globalThis.fetch=async(url,opts)=>{
 result=await rpc('tools/call',{name:'download_visit_minutes_docx',arguments:{id:42}});
 assert.equal(result.content[0].resource.blob,'UEsDBA==');
 console.log('MCP field approval, minutes, media, pagination, bounded read and 403 tests OK');
+
+globalThis.fetch=async(url,opts)=>{
+  assert.equal(url,'https://site.invalid/api/v1/visits/42/minutes.pdf');
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  assert.equal(opts.redirect,'error');
+  return new Response(new TextEncoder().encode('%PDF-1.7 fixture'),{headers:{'Content-Type':'application/pdf'}});
+};
+result=await rpc('tools/call',{name:'download_visit_minutes_pdf',arguments:{id:42}});
+assert.equal(result.content[0].resource.mimeType,'application/pdf');
+assert.equal(Buffer.from(result.content[0].resource.blob,'base64').toString(),'%PDF-1.7 fixture');
+globalThis.fetch=async()=>Response.json({error:'minutes_pdf_renderer_unavailable'},{status:503});
+result=await rpc('tools/call',{name:'download_visit_minutes_pdf',arguments:{id:42}});
+assert(result.isError);
+assert.equal(result.content.length,1);
+console.log('Minutes PDF binary transport and explicit unavailable response OK');
