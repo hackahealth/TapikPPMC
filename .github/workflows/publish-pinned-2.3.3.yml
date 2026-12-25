@@ -1,0 +1,86 @@
+# One-time bounded release; do not merge to main.
+name: Publish pinned PPMC 2.3.3
+on:
+  push:
+    branches:
+      - release/2.3.3-publish
+    paths:
+      - .github/workflows/publish-pinned-2.3.3.yml
+permissions:
+  contents: write
+concurrency:
+  group: ppmc-pinned-release-2.3.3
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'hackahealth/TapikPPMC' && github.ref == 'refs/heads/release/2.3.3-publish' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact merged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3b8f7458138104ae10644a159fc0dbea73e0b530
+          persist-credentials: false
+      - name: Verify pinned source and run offline synthetic regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "3b8f7458138104ae10644a159fc0dbea73e0b530"
+          test "$(git rev-parse HEAD^{tree})" = "6816317d6b7b65d32f9ff589b6e46061d8ec010e"
+          test "$(grep -oP "APP_VERSION', '\K[^']+" app/bootstrap.php)" = "2.3.3"
+          php -r 'exit(PHP_VERSION_ID >= 80300 ? 0 : 1);'
+          git ls-files -z '*.php' | xargs -0 -n1 php -l >/dev/null
+          php tests/field_progress.php
+          php tests/field_progress_evidence.php
+          php tests/field_progress_evidence_api.php
+          php tests/visit_management.php
+          node worker/test.mjs
+      - name: Build and verify locked release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset PPMC_SKIP_PDF
+          ./build.sh
+          cd dist
+          zip=TapikPPMC-2.3.3.zip
+          test -s "$zip"
+          unzip -tq "$zip"
+          unzip -Z1 "$zip" > "${RUNNER_TEMP}/ppmc-zip-entries"
+          for entry in app/bootstrap.php composer.lock vendor/autoload.php vendor/.htaccess vendor/tecnickcom/tc-lib-pdf-font/target/fonts/core/helvetica.json vendor/tecnickcom/tc-lib-pdf-font/target/fonts/dejavu/dejavusans.json; do
+            grep -Fx "$entry" "${RUNNER_TEMP}/ppmc-zip-entries" >/dev/null
+          done
+          if grep -Ex '(config/config.php|config/installed.lock)' "${RUNNER_TEMP}/ppmc-zip-entries"; then echo 'Private config present; refuse publication'; exit 1; fi
+          sha256sum "$zip" > "$zip.sha256"
+          sha256sum -c "$zip.sha256"
+      - name: Publish only exact tag and verified assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=hackahealth/TapikPPMC
+          tag=v2.3.3
+          pin=3b8f7458138104ae10644a159fc0dbea73e0b530
+          zip=TapikPPMC-2.3.3.zip
+          existing="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "v2.3.3") | .id')"
+          test -z "$existing" || { echo 'Release already exists; refuse overwrite'; exit 1; }
+          refs="$(git ls-remote --tags "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}")"
+          test -z "$refs" || { echo 'Tag already exists; refuse overwrite'; exit 1; }
+          gh api --method POST "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$pin" --jq '.object.sha' | grep -Fx "$pin"
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" = "$pin"
+          gh release create "$tag" "dist/$zip" "dist/$zip.sha256" --repo "$repo" --draft --verify-tag --title "نسخه 2.3.3" --notes "Verified release from exact merged commit $pin."
+          gh release view "$tag" --repo "$repo" --json isDraft,tagName,assets > "${RUNNER_TEMP}/ppmc-release.json"
+          jq -e --arg zip "$zip" '.isDraft and .tagName == "v2.3.3" and (([.assets[].name]|sort) == ([$zip,($zip+".sha256")]|sort)) and all(.assets[]; .size > 0)' "${RUNNER_TEMP}/ppmc-release.json"
+          verify="$(mktemp -d)"
+          gh release download "$tag" --repo "$repo" --dir "$verify" --pattern "$zip" --pattern "$zip.sha256"
+          cmp "dist/$zip" "$verify/$zip"
+          cmp "dist/$zip.sha256" "$verify/$zip.sha256"
+          (cd "$verify"; sha256sum -c "$zip.sha256")
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" = "$pin"
+          gh release edit "$tag" --repo "$repo" --draft=false
+          gh release view "$tag" --repo "$repo" --json isDraft,tagName,assets,url > "${RUNNER_TEMP}/ppmc-release-published.json"
+          jq -e --arg zip "$zip" '(.isDraft|not) and .tagName == "v2.3.3" and (([.assets[].name]|sort) == ([$zip,($zip+".sha256")]|sort))' "${RUNNER_TEMP}/ppmc-release-published.json"
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" = "$pin"
+          cat "${RUNNER_TEMP}/ppmc-release-published.json"
+          cat "dist/$zip.sha256"
