@@ -191,6 +191,8 @@ $r->post('/api/v1/visits/{id}/media', [ApiController::class, 'addVisitMedia']);
 $r->get('/api/v1/media/{id}', [ApiController::class, 'mediaFile']);
 $r->post('/api/v1/media/{id}/transcribe', [ApiController::class, 'transcribe']);
 $r->post('/api/v1/visits/{id}/report', [ApiController::class, 'visitReport']);
+$r->post('/api/v1/visits/{id}/checks', [ApiController::class, 'setVisitChecks']);
+$r->post('/api/v1/visits/{id}/reschedule', [ApiController::class, 'rescheduleVisit']);
 $r->post('/api/v1/bot/setup', [ApiController::class, 'botSetup']);
 $r->get('/api/v1/warnings', [ApiController::class, 'warnings']);
 $r->get('/api/v1/forecast', [ApiController::class, 'forecast']);

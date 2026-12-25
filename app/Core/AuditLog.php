@@ -68,7 +68,7 @@ final class AuditLog
         'mdl.generate' => 'ساخت MDL', 'document.create' => 'ایجاد مدرک', 'document.file' => 'بارگذاری فایل مدرک', 'document.submit' => 'ارسال مدرک (امضا)',
         'document.review' => 'بررسی مدرک', 'document.comment' => 'نظر روی مدرک', 'document.void' => 'ابطال مدرک', 'document.download' => 'دریافت فایل مدرک',
         'evidence.pack' => 'بسته مستندات اثبات', 'file.tamper' => 'عدم تطابق هش فایل',
-        'visit.checkin' => 'ورود به نیروگاه (بازدید)', 'visit.media' => 'ثبت عکس/فیلم/صدا', 'visit.checks' => 'ثبت چک‌لیست', 'visit.rep_confirm' => 'تأیید نماینده متقاضی',
+        'visit.checkin' => 'ورود به نیروگاه (بازدید)', 'visit.media' => 'ثبت عکس/فیلم/صدا', 'visit.checks' => 'ثبت چک‌لیست', 'visit.recorded' => 'ثبت بازدید غیرحضوری', 'visit.reschedule' => 'اصلاح تاریخ بازدید', 'visit.api_report' => 'ویرایش چک‌لیست و گزارش بازدید', 'visit.rep_confirm' => 'تأیید نماینده متقاضی',
         'visit.submit' => 'پایان بازدید', 'visit.review' => 'بررسی بازدید', 'media.decide' => 'تصمیم قرنطینه',
         'visit_plan.generate' => 'ساخت برنامه بازدید', 'visit_plan.approve' => 'تأیید برنامه بازدید', 'visit_plan.add' => 'افزودن بازدید به برنامه', 'visit_plan.update' => 'تغییر برنامه بازدید',
         'bot.link' => 'اتصال ربات', 'bot.unlink' => 'قطع ربات',

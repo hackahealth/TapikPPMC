@@ -101,3 +101,36 @@ globalThis.fetch=async(url,opts)=>{
 result=await rpc('tools/call',{name:'download_visit_minutes_docx',arguments:{id:42}});
 assert.equal(result.content[0].resource.blob,'UEsDBA==');
 console.log('MCP field approval, minutes, media, pagination, bounded read and 403 tests OK');
+
+// Issue #8: actual MCP HTTP handler with isolated synthetic upstream and workflow.
+for (const name of ['create_visit','reschedule_visit','set_visit_checks','write_visit_report']) assert(tools.find(t=>t.name===name),name);
+const visitCheckSchema=tools.find(t=>t.name==='set_visit_checks').inputSchema.properties.checks.items;
+assert(visitCheckSchema.required.includes('check_id'));
+assert.deepEqual(visitCheckSchema.properties.progress.type,['number','null']);
+const labVisit={id:81,project_id:7,status:'quarantined',checkin_at:'2026-01-02 09:00:00',summary:'Synthetic',checks:[{id:1,wbs:'A',progress:null},{id:2,wbs:'B',progress:null}]};
+let updates=0;
+globalThis.fetch=async (url,opts)=>{
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  const b=opts.body?JSON.parse(opts.body):null;
+  if(url.endsWith('/projects/LAB-001/visits') && opts.method==='POST') { assert.deepEqual(b,{date:'2026-01-02',summary:'Synthetic'}); return Response.json({visit:labVisit,checks:labVisit.checks}); }
+  if(url.endsWith('/visits/81/reschedule') && opts.method==='POST') { if(b.date==='2026-02-31') return Response.json({error:'bad_date'},{status:422}); labVisit.checkin_at=b.date+' 09:00:00'; updates++; }
+  if(url.endsWith('/visits/81/checks') && opts.method==='POST') {
+    if(b.checks.some(c=>!labVisit.checks.some(x=>x.id===c.check_id&&x.wbs===c.wbs))) return Response.json({error:'check_not_in_visit'},{status:422});
+    for (const c of b.checks) Object.assign(labVisit.checks.find(x=>x.id===c.check_id),{progress:c.progress});
+    updates++;
+  }
+  return Response.json({visit:labVisit,checks:labVisit.checks});
+};
+result=await rpc('tools/call',{name:'create_visit',arguments:{project_id:'LAB-001',date:'2026-01-02',summary:'Synthetic'}});
+assert.equal(result.structuredContent.visit.id,81);
+result=await rpc('tools/call',{name:'reschedule_visit',arguments:{id:81,date:'2026-01-03',reason:'Synthetic correction'}});
+assert.equal(result.structuredContent.visit.checkin_at,'2026-01-03 09:00:00');
+result=await rpc('tools/call',{name:'reschedule_visit',arguments:{id:81,date:'2026-02-31',reason:'bad'}});
+assert(result.isError);assert.equal(updates,1);
+result=await rpc('tools/call',{name:'set_visit_checks',arguments:{id:81,checks:[{check_id:1,wbs:'A',progress:0,result:'nok'},{check_id:2,wbs:'B',progress:null,note:'unknown'}]}});
+assert.equal(result.structuredContent.checks[0].progress,0); assert.equal(result.structuredContent.checks[1].progress,null);
+result=await rpc('tools/call',{name:'set_visit_checks',arguments:{id:81,checks:[{check_id:1,wbs:'A',progress:25},{check_id:999,wbs:'B',progress:50}]}});
+assert(result.isError); assert.equal(updates,2); assert.equal(labVisit.checks[0].progress,0);
+result=await rpc('tools/call',{name:'get_visit',arguments:{id:81}});
+assert.deepEqual(result.structuredContent.checks.map(x=>x.progress),[0,null]);
+console.log('MCP visit creation, reschedule, atomic batch/null-vs-zero and read-back transport tests OK');
