@@ -12,6 +12,7 @@ final class Migrator
     private const COLUMNS = [
         ['projects', 'location_approved_at', 'DATETIME NULL'],
         ['projects', 'location_approved_by', 'INT UNSIGNED NULL'],
+        ['projects', 'forecast_override_date', 'DATE NULL'],
         ['projects', 'monitoring_paused', 'TINYINT(1) NOT NULL DEFAULT 0'],
         ['users', 'telegram_verified', 'VARCHAR(80) NULL'],
         ['users', 'telegram_blocked', 'TINYINT(1) NOT NULL DEFAULT 0'],
