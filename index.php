@@ -145,6 +145,7 @@ $r->get('/projects/{id}/satellite', [SatelliteController::class, 'index']);
 $r->post('/projects/{id}/satellite/fetch', [SatelliteController::class, 'fetch']);
 $r->post('/projects/{id}/satellite/upload', [SatelliteController::class, 'upload']);
 $r->get('/satellite/{id}', [SatelliteController::class, 'image']);
+$r->post('/satellite/{id}/report-review', [SatelliteController::class, 'reportReview']);
 
 // reports
 $r->get('/reports', [ReportController::class, 'index']);
@@ -159,6 +160,7 @@ $r->post('/reports/{id}/refresh', [ReportController::class, 'refresh']);
 $r->post('/reports/{id}/status', [ReportController::class, 'status']);
 $r->get('/reports/{id}/print', [ReportController::class, 'printView']);
 $r->get('/reports/{id}/docx', [ReportController::class, 'docx']);
+$r->get('/reports/{id}/image/{kind}/{mid}', [ReportController::class, 'image']);
 
 // bots
 $r->post('/bot/{platform}/{secret}', [BotController::class, 'webhook']);
