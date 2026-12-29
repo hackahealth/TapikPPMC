@@ -65,6 +65,9 @@ namespace {
     check(array_column($ref['images'],'id')===[21],'latest approved earlier capture only');
     check($ref['images'][0]['date']==='2026-12-21'&&$ref['images'][0]['reference']===true&&str_contains($ref['images'][0]['caption'],'دوره قبل'),'true capture date and prior label');
     check(Media::find(['project_id'=>7,'data_json'=>json_encode(['monthly_satellite'=>$ref])],'satellite',21)!==null,'reference is renderable');
+    $satSections=json_encode([['key'=>'monthly_satellite','source'=>'monthly_satellite','type'=>'auto','title'=>'تصاویر ماهواره‌ای تأییدشده ماه']]);
+    check(RS::sections(['status'=>'published','data_json'=>json_encode(['monthly_satellite'=>$ref]),'sections_json'=>$satSections])[0]['title']==='تصاویر ماهواره‌ای تأییدشده','reference heading matches snapshot');
+    check(RS::sections(['status'=>'published','data_json'=>json_encode(['monthly_satellite'=>$sats]),'sections_json'=>$satSections])[0]['title']==='تصاویر ماهواره‌ای تأییدشده ماه','existing frozen heading unchanged');
     $overall=Media::collect('satellite',null,'2026-12-22','2027-01-20');
     check(array_column($overall['images'],'id')===[32,21],'per-project fallback, monthly priority, paused excluded');
     check(Media::collect('satellite',['id'=>10],'2026-12-22','2027-01-20')['images']===[],'no other project reference');
