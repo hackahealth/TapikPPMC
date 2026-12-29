@@ -160,14 +160,17 @@ const TOOLS = [
     call: (a, api) => { const {id,...b}=a; return api('POST','/visits/'+enc(id)+'/checks',b); },
   },
   {
-    name: 'upload_visit_media', description: 'بارگذاری عکس، فیلم یا گزارش صوتی (مثلاً ساخته یا انتخاب‌شده توسط هوش مصنوعی) در گالری یک بازدید. یکی از data_base64 یا url لازم است. تاریخ و UTM روی عکس درج و هش ثبت می‌شود. حداکثر ۲۵ مگابایت. نیاز به دسترسی نوشتن.',
+    name: 'upload_visit_media', description: 'بارگذاری عکس، فیلم یا صدا در بازدید، حداکثر ۲۵ MiB. برای پیوست محلی ChatGPT/کلاینت، محتوای فایل را با data_base64 بفرستید؛ مسیر محلی، file_id یا لینک خصوصی قابل دریافت نیست. url فقط لینک مستقیم HTTPS قابل دریافت بدون توکن است. تاریخ واقعی و مختصات خوانده‌شده از واترمارک را در taken_at و lat/lng اعلام کنید؛ تأیید حضور محسوب نمی‌شوند. نیاز به دسترسی نوشتن.',
     inputSchema: {
-      type: 'object',
+      type: 'object', additionalProperties: false,
       properties: {
-        visit_id: { type: 'integer' }, filename: { type: 'string', description: 'نام فایل با پسوند، مثل site.jpg یا walk.mp4' },
-        data_base64: { type: 'string', description: 'محتوای فایل به base64 (یا data URL)' }, url: { type: 'string', description: 'آدرس https فایل؛ Worker آن را دریافت می‌کند' },
+        visit_id: id, filename: { type: 'string', description: 'نام فایل با پسوند، مثل site.webp یا walk.mp4' },
+        data_base64: { type: 'string', description: 'محتوای واقعی پیوست به Base64 یا data URL (نه مسیر یا شناسه فایل)' },
+        url: { type: 'string', description: 'فقط لینک مستقیم HTTPS بدون احراز هویت اضافی یا redirect؛ برای فایل محلی data_base64' },
         type: { type: 'string', enum: ['photo', 'video', 'audio'] }, caption: { type: 'string', description: 'شرح عکس/فیلم/صدا' }, wbs: { type: 'string', description: 'کد بند WBS' },
-        lat: { type: 'number' }, lng: { type: 'number' },
+        lat: { type: 'number', minimum: -80, maximum: 84, description: 'عرض جغرافیایی WGS84 عکس؛ همراه lng، اعلامی و تأییدنشده' },
+        lng: { type: 'number', minimum: -180, maximum: 180, description: 'طول جغرافیایی WGS84 عکس؛ همراه lat' },
+        taken_at: { type: 'string', description: 'تاریخ واقعی خوانده‌شده از تصویر با منطقه زمانی، ISO 8601 مانند 2026-01-02T13:20:42+03:30؛ در صورت نامشخص بودن حذف شود' },
         already_stamped: { type: 'boolean', description: 'عکس خودش واترمارک تاریخ/UTM دارد؛ واترمارک دوباره زده نشود (پیش‌فرض: تنظیم کاربر)' },
         audio_report: { type: 'boolean', description: 'برای صدا: بلافاصله با هوش مصنوعی به گزارش بازدید تبدیل شود' },
       },
@@ -175,22 +178,14 @@ const TOOLS = [
     },
     call: async (a, api) => {
       const { visit_id, url, ...b } = a;
-      if (!b.data_base64 && url) {
-        if (!/^https:\/\//i.test(url)) throw new Error('url باید https باشد.');
-        const r = await fetch(url, { redirect: 'follow' });
-        if (!r.ok) throw new Error('دریافت فایل ناموفق بود: HTTP ' + r.status);
-        const buf = await r.arrayBuffer();
-        if (buf.byteLength > 25 * 1024 * 1024) throw new Error('حجم فایل بیش از ۲۵ مگابایت است.');
-        b.data_base64 = b64(buf);
-        if (!b.filename) {
-          const ct = (r.headers.get('Content-Type') || '').split(';')[0];
-          const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
-            'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac', 'audio/mp4': 'm4a', 'audio/webm': 'weba' }[ct];
-          b.filename = decodeURIComponent(new URL(url).pathname.split('/').pop() || '') || ('file.' + (ext || 'bin'));
-          if (!/\.\w{2,4}$/.test(b.filename) && ext) b.filename += '.' + ext;
-        }
-      }
-      if (!b.data_base64) throw new Error('data_base64 یا url لازم است.');
+      if (!Number.isSafeInteger(visit_id) || visit_id < 1) throw new Error('visit_id نامعتبر است.');
+      if (b.data_base64 != null && url != null) throw new Error('فقط یکی از data_base64 یا url را ارسال کنید.');
+      if (b.data_base64 != null) b.data_base64 = validateUploadBase64(b.data_base64);
+      else if (url != null) {
+        const { bytes, filename } = await fetchVisitUpload(url);
+        b.data_base64 = b64(bytes);
+        if (!b.filename) b.filename = filename;
+      } else throw new Error('data_base64 یا url لازم است؛ پیوست محلی را به Base64 تبدیل کنید.');
       return api('POST', '/visits/' + enc(visit_id) + '/media', b);
     },
   },
@@ -344,6 +339,66 @@ async function retrieveBinary(raw, path, uri) {
       return { __content: [content, { type: 'text', text: 'File received (' + size + ' bytes)' }] };
 }
 
+const MAX_VISIT_UPLOAD = 25 * 1024 * 1024;
+function validateUploadBase64(value) {
+  if (typeof value !== 'string') throw new Error('data_base64 باید متن Base64 باشد.');
+  const raw = value.startsWith('data:') ? value.replace(/^data:[^,]*;base64,/i, '') : value;
+  const data = raw.replace(/\s/g, '');
+  if (!data || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 !== 0)
+    throw new Error('data_base64 نامعتبر است؛ محتوای واقعی پیوست را ارسال کنید، نه مسیر یا شناسه فایل.');
+  const size = data.length / 4 * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+  if (size > MAX_VISIT_UPLOAD) throw new Error('حجم فایل بیش از ۲۵ MiB است.');
+  return data;
+}
+async function fetchVisitUpload(value) {
+  let url;
+  try { url = new URL(value); } catch { /* actionable error below */ }
+  // Do not fetch local paths, IP literals, credentials or internal single-label names.
+  if (!url || url.protocol !== 'https:' || url.username || url.password ||
+      !url.hostname.includes('.') || /^\d+(?:\.\d+){3}$/.test(url.hostname) ||
+      /(?:^|\.)(?:localhost|local|internal|onion)\.?$/i.test(url.hostname)) {
+    throw new Error('url باید لینک مستقیم HTTPS عمومی باشد؛ برای پیوست محلی از data_base64 استفاده کنید.');
+  }
+  let r;
+  try { r = await fetch(url.href, { redirect: 'manual' }); }
+  catch { throw new Error('دریافت لینک HTTPS ناموفق بود؛ لینک مستقیم معتبر یا data_base64 ارسال کنید.'); }
+  if (!r.ok) {
+    await r.body?.cancel();
+    throw new Error('دریافت فایل ناموفق بود: HTTP ' + r.status + '؛ لینک مستقیم بدون redirect یا data_base64 ارسال کنید.');
+  }
+  if (Number(r.headers.get('Content-Length')) > MAX_VISIT_UPLOAD) {
+    await r.body?.cancel();
+    throw new Error('حجم فایل بیش از ۲۵ MiB است.');
+  }
+  const ct = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
+    'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac', 'audio/mp4': 'm4a', 'audio/webm': 'weba' }[ct];
+  if (!ext && ct && ct !== 'application/octet-stream') {
+    await r.body?.cancel();
+    throw new Error('نوع محتوای لینک عکس/فیلم/صدا نیست؛ فایل را با data_base64 ارسال کنید.');
+  }
+  const reader = r.body?.getReader();
+  if (!reader) throw new Error('فایل دریافتی خالی است.');
+  const chunks = []; let size = 0;
+  try {
+    for (;;) {
+      const {done, value: chunk} = await reader.read();
+      if (done) break;
+      size += chunk.byteLength;
+      if (size > MAX_VISIT_UPLOAD) throw new Error('حجم فایل بیش از ۲۵ MiB است.');
+      chunks.push(chunk);
+    }
+  } catch (e) { await reader.cancel().catch(() => {}); throw new Error('دریافت فایل ناموفق: ' + (size > MAX_VISIT_UPLOAD ? 'حجم فایل بیش از ۲۵ MiB است.' : 'جریان فایل قطع شد؛ از data_base64 استفاده کنید.')); }
+  finally { reader.releaseLock(); }
+  if (!size) throw new Error('فایل دریافتی خالی است.');
+  const bytes = new Uint8Array(size); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  let filename = url.pathname.split('/').pop() || '';
+  try { filename = decodeURIComponent(filename); } catch { filename = ''; }
+  if (!filename) filename = 'file.' + (ext || 'bin');
+  else if (!/\.\w{2,5}$/.test(filename) && ext) filename += '.' + ext;
+  return { bytes, filename };
+}
 function b64(buf) {
   const bytes = new Uint8Array(buf);
   let s = '';
