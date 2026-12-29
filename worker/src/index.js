@@ -33,7 +33,7 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.3.3' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.3.4' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const confirmation = { type: 'boolean', enum: [true], description: 'فقط با درخواست صریح کاربر' };
