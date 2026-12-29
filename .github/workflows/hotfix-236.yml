@@ -1,0 +1,41 @@
+name: Validate and publish 2.3.6 hotfix
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP lint and regression tests
+        run: |
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l > /dev/null
+          php tests/field_progress.php
+          php tests/field_progress_evidence.php
+          php tests/field_progress_evidence_api.php
+          php tests/forecast_override.php
+          php tests/report_media.php
+      - name: Worker MCP regression tests
+        run: node worker/test.mjs
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish only approved hotfix version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep -oP "APP_VERSION', '\K[^']+" app/bootstrap.php)
+          if [ "$VER" != "2.3.6" ]; then exit 0; fi
+          if gh release view v2.3.6 >/dev/null 2>&1; then exit 0; fi
+          ./build.sh
+          (cd dist && sha256sum "TapikPPMC-$VER.zip" > "TapikPPMC-$VER.zip.sha256")
+          gh release create v2.3.6 --target "$GITHUB_SHA" "dist/TapikPPMC-$VER.zip" "dist/TapikPPMC-$VER.zip.sha256" --title "نسخه 2.3.6 — تصاویر و تأییدکننده گزارش ماهانه" --notes "Monthly report photographs and approved satellite images, embedded Word/print, report reviewer selection from active admin/controller accounts; existing frozen reports unchanged."
