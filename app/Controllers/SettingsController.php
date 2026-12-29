@@ -16,7 +16,7 @@ final class SettingsController
     {
         Auth::require('admin');
         $smsLog = DB::all('SELECT * FROM sms_log ORDER BY id DESC LIMIT 15');
-        View::render('settings/index', ['title' => 'تنظیمات', 'smsLog' => $smsLog]);
+        View::render('settings/index', ['title' => 'تنظیمات', 'smsLog' => $smsLog, 'reportApprovers' => \App\Services\ReportService::approverOptions()]);
     }
 
     public function smsCredit(): void
@@ -39,6 +39,13 @@ final class SettingsController
     {
         Auth::require('admin');
         $changed = [];
+        if (isset($_POST['report_approver_user_id'])) {
+            $raw = (string)post('report_approver_user_id');
+            if ($raw !== '' && (!ctype_digit($raw) || !DB::value('SELECT COUNT(*) FROM users WHERE id=? AND is_active=1 AND role IN ("admin","controller")', [(int)$raw]))) {
+                flash('danger','تأییدکننده باید کاربر فعال مدیر یا کنترلر باشد.'); redirect('settings#reports');
+            }
+            if ($raw !== (string)Settings::get('report_approver_user_id','')) { Settings::set('report_approver_user_id',$raw); $changed[]='report_approver_user_id'; }
+        }
         foreach (['site_name', 'org_name', 'employer_name', 'map_tile_url', 'map_center', 'sms_signature'] as $k) {
             $v = (string)post($k, '');
             if ($v !== (string)Settings::get($k, '')) {
@@ -78,7 +85,7 @@ final class SettingsController
             }
         }
         $text = ['bale_bot_username', 'telegram_bot_username', 'bale_api_base', 'telegram_api_base', 'telegram_webhook_relay', 'worker_url',
-            'ai_provider', 'ai_model', 'cdse_client_id', 'cdse_proxy', 'visit_daily_capacity', 'holidays', 'report_preparer', 'report_approver', 'report_font', 'audio_ai_model'];
+            'ai_provider', 'ai_model', 'cdse_client_id', 'cdse_proxy', 'visit_daily_capacity', 'holidays', 'report_preparer', 'report_font', 'audio_ai_model'];
         $secret = ['bale_token', 'telegram_token', 'worker_secret', 'ai_key', 'cdse_client_secret', 'audio_ai_key'];
         $flags = ['otp_required', 'telegram_via_worker', 'ai_via_worker', 'cdse_via_worker', 'visit_auto', 'audio_auto_report'];
         foreach ($text as $k) {
