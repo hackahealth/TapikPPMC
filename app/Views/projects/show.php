@@ -46,6 +46,7 @@ $field = function (string $label, $value, bool $ltr = false) {
       $field('نماینده کارفرما', e($p['employer_rep_name']) . ($p['employer_rep_mobile'] ? ' <span dir="ltr" class="text-muted">' . e($p['employer_rep_mobile']) . '</span>' : ''));
       $field('تاریخ شروع', jdate($p['start_date']));
       $field('تاریخ بهره‌برداری برنامه‌ای', jdate($p['cod_planned']));
+      $field('پیش‌بینی مدیریتی بهره‌برداری', jdate($p['forecast_override_date'] ?? null));
       $field('حاشیه مجاز حضور بازرس', num($p['geofence_margin_m']) . ' متر');
       ?>
       <?php if ($p['notes']): ?><div class="col-12"><div class="text-muted small">توضیحات</div><div style="white-space:pre-line"><?= e($p['notes']) ?></div></div><?php endif; ?>
