@@ -12,6 +12,8 @@ use App\Core\View;
 use App\Services\AiClient;
 use App\Services\Notify;
 use App\Services\ReportService as RS;
+use App\Services\ReportMediaService;
+use App\Services\FileStore;
 use App\Services\VisitPlanService as VPS;
 
 final class ReportController
@@ -61,9 +63,9 @@ final class ReportController
 
     private function find(string $id): array
     {
-        $r = DB::one('SELECT r.*, p.code, p.name, p.investor, t.sections_json, t.name AS template_name, t.is_approved AS template_approved, u.full_name AS preparer, a.full_name AS approver
+        $r = DB::one('SELECT r.*, p.code, p.name, p.investor, t.sections_json, t.name AS template_name, t.is_approved AS template_approved, u.full_name AS preparer, a.full_name AS approver, q.full_name AS assignee_name
                       FROM reports r JOIN report_templates t ON t.id = r.template_id LEFT JOIN projects p ON p.id = r.project_id
-                      LEFT JOIN users u ON u.id = r.prepared_by LEFT JOIN users a ON a.id = r.approved_by WHERE r.id = ?', [(int)$id]) ?? abort(404);
+                      LEFT JOIN users u ON u.id = r.prepared_by LEFT JOIN users a ON a.id = r.approved_by LEFT JOIN users q ON q.id=r.review_assignee_id WHERE r.id = ?', [(int)$id]) ?? abort(404);
         if (!RS::canView($r)) abort(403);
         return $r;
     }
@@ -140,11 +142,22 @@ final class ReportController
                     flash('danger', 'بخش‌های متنی خالی است: ' . implode('، ', $empty));
                     redirect('reports/' . $r['id']);
                 }
-                $upd = ['status' => 'review'];
+                $assignee = RS::configuredApprover();
+                if ((int)Settings::get('report_approver_user_id','0') && !$assignee) {
+                    flash('danger','تأییدکننده انتخاب‌شده فعال یا مجاز نیست؛ تنظیمات را اصلاح کنید.'); redirect('reports/'.$r['id']);
+                }
+                // Add only monthly image snapshots at submission, without changing narrative or progress tables.
+                $data = json_decode((string)$r['data_json'],true) ?: [];
+                [$from,$to] = RS::range($r['period']);
+                $p = $r['project_id'] ? DB::one('SELECT * FROM projects WHERE id=?',[$r['project_id']]) : null;
+                foreach (RS::sections($r) as $s) if (in_array($s['source']??'',['monthly_photos','monthly_satellite'],true)) {
+                    $data[$s['key']] = ReportMediaService::collect($s['source']==='monthly_photos'?'photo':'satellite',$p,$from,$to);
+                }
+                $upd = ['status' => 'review','review_assignee_id'=>$assignee['id']??null,'data_json'=>json_encode($data,JSON_UNESCAPED_UNICODE)];
                 break;
             case 'approve':
-                if (!Auth::is('admin') || $r['status'] !== 'review') abort(403);
-                $upd = ['status' => 'approved', 'approved_by' => $u['id'], 'approved_at' => now_utc(), 'content_sha256' => RS::hash($r)];
+                if (!RS::canApprove($r,$u)) abort(403);
+                $upd = ['status' => 'approved', 'approved_by' => $u['id'], 'approved_name'=>$u['full_name'], 'approved_at' => now_utc(), 'content_sha256' => RS::hash($r)];
                 break;
             case 'publish':
                 if (!Auth::is('admin') || $r['status'] !== 'approved') abort(403);
@@ -152,14 +165,18 @@ final class ReportController
                 break;
             case 'reopen':
                 if (!Auth::is('admin')) abort(403);
-                $upd = ['status' => 'draft', 'approved_by' => null, 'approved_at' => null, 'published_at' => null, 'content_sha256' => null];
+                $upd = ['status' => 'draft', 'review_assignee_id'=>null, 'approved_name'=>null, 'approved_by' => null, 'approved_at' => null, 'published_at' => null, 'content_sha256' => null];
                 break;
             default:
                 abort(400);
         }
         DB::update('reports', $upd + ['updated_at' => now_utc()], 'id = ?', [$r['id']]);
-        AuditLog::write('report.' . $a, 'report', (int)$r['id'], array_intersect_key($upd, ['content_sha256' => 1]), (int)$u['id']);
-        if ($a === 'review') Notify::role(['admin'], 'گزارش «' . $r['title'] . '» برای تأیید ارسال شد.', false);
+        AuditLog::write('report.' . $a, 'report', (int)$r['id'], array_intersect_key($upd, ['content_sha256' => 1,'review_assignee_id'=>1,'approved_by'=>1]), (int)$u['id']);
+        if ($a === 'review') {
+            $msg='گزارش «'.$r['title'].'» برای تأیید ارسال شد.';
+            if (!empty($upd['review_assignee_id'])) Notify::user((int)$upd['review_assignee_id'],$msg,false);
+            else Notify::role(['admin'],$msg,false);
+        }
         if ($a === 'publish') {
             $msg = 'گزارش «' . $r['title'] . '» منتشر شد و در سامانه قابل مشاهده است.';
             Notify::role(['employer'], $msg, false);
@@ -175,6 +192,14 @@ final class ReportController
         $r = $this->find($id);
         View::render('reports/print', ['r' => $r, 'sections' => RS::sections($r), 'rdata' => json_decode((string)$r['data_json'], true) ?: [],
             'texts' => json_decode((string)$r['content_json'], true) ?: [], 'title' => $r['title']], 'print');
+    }
+
+    public function image(string $id,string $kind,string $mid): void
+    {
+        Auth::require();
+        $r=$this->find($id);
+        $m=ReportMediaService::find($r,$kind,(int)$mid) ?? abort(404);
+        FileStore::send($m['stored_path'],basename($m['stored_path']),$m['sha256'],true);
     }
 
     public function docx(string $id): void
@@ -195,10 +220,17 @@ final class ReportController
                 $x = $data[$s['key']] ?? [];
                 if (!empty($x['rows'])) $d->table($x['head'] ?? [], $x['rows']);
                 if (!empty($x['note'])) $d->paragraph($x['note'], false, 'start', 20);
+                foreach ($x['images']??[] as $im) {
+                    $file=ReportMediaService::find($r,(string)$im['kind'],(int)$im['id']);
+                    if (!$file || !$d->image($file['path'])) {
+                        $d->paragraph('تصویر قابل درج نیست یا مجوز آن لغو شده است.',false,'center',20);
+                    }
+                    $d->paragraph($im['project'].' — '.jdate($im['date']).($im['caption']?' — '.$im['caption']:''),false,'center',20);
+                }
             }
         }
         $d->heading('امضا');
-        $d->table(['', 'نام', 'تاریخ و امضا'], array_map(fn($s) => [$s[0], $s[1] ?: ($s[0] === 'تهیه‌کننده' ? (string)$r['preparer'] : (string)$r['approver']), $s[0] === 'تأییدکننده' && $r['approved_at'] ? jdate($r['approved_at']) : ''], RS::signers()));
+        $d->table(['', 'نام', 'تاریخ و امضا'], array_map(fn($s) => [$s[0], $s[1] ?: ($s[0] === 'تهیه‌کننده' ? (string)$r['preparer'] : (string)$r['approver']), $s[0] === 'تأییدکننده' && $r['approved_at'] ? jdate($r['approved_at']) : ''], RS::signers($r)));
         $bytes = $d->build(Settings::siteName() . ' · ' . $r['title']);
         AuditLog::write('report.docx', 'report', (int)$r['id']);
         header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
