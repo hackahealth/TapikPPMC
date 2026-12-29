@@ -173,3 +173,29 @@ for (const name of ['view_visit_media','download_visit_minutes_docx','download_v
   }
 }
 console.log('27 private binary redirect cases refused without following Location or returning binary');
+
+
+// Manager direct tool must not require visit or attachments and must preserve zero/corrections.
+const adminTool = tools.find(t=>t.name==='approve_admin_progress');
+assert(adminTool);
+assert(!adminTool.inputSchema.required.includes('visit_id'));
+assert(adminTool.inputSchema.required.includes('confirm'));
+assert(new RegExp(adminTool.inputSchema.properties.date.pattern).test('2026-01-02'));
+const managerArgs = {id:'LAB-001',date:'2026-01-02',confirm:true,request_id:'admin-fixture-0001',
+  items:[{wbs:'A',progress:100,reason:'manager assessment'},{wbs:'B',progress:0,reason:'manager correction'}]};
+let adminCalls=0;
+globalThis.fetch=async (url,opts)=>{
+  adminCalls++;
+  assert.equal(url,'https://site.invalid/api/v1/projects/LAB-001/admin-progress');
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  assert.equal(opts.method,'POST');
+  const {id,...expected}=managerArgs;assert.deepEqual(JSON.parse(opts.body),expected);
+  return Response.json({ok:true,items:[{wbs:'B',approved:0,source:'admin_direct'}],progress:{actual:50}});
+};
+assert((await rpc('tools/call',{name:'approve_admin_progress',arguments:{...managerArgs,confirm:false}})).isError);
+assert.equal(adminCalls,0);
+const adminResult=await rpc('tools/call',{name:'approve_admin_progress',arguments:managerArgs});
+assert.equal(adminResult.structuredContent.items[0].source,'admin_direct');
+assert.equal(adminResult.structuredContent.items[0].approved,0);
+assert.equal(adminCalls,1);
+console.log('Admin direct MCP fixture OK');

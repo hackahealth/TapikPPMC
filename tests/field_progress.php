@@ -9,7 +9,7 @@ namespace App\Core {
         public static ?float $laterDocument = null;
         public static array $write = [];
         public static function one(string $sql, array $params): ?array {
-            if (!str_contains($sql,'field_progress_approvals') || !str_contains($sql,'v.status="approved"')) throw new \RuntimeException('invalidated visit must not participate');
+            if (!str_contains($sql,'field_progress_approvals') || !str_contains($sql,'v.status="approved"') || !str_contains($sql,'a.source="admin_direct"') || !str_contains($sql,'LEFT JOIN visits')) throw new \RuntimeException('invalidated visit must not participate');
             return self::$direct === null ? null : ['approved_progress'=>self::$direct,'created_at'=>'2026-01-02 00:00:00'];
         }
         public static function all(string $sql, array $params): array {

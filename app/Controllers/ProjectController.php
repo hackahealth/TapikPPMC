@@ -225,6 +225,33 @@ final class ProjectController
         View::render('projects/show', compact('p', 'wbs', 'members', 'liaison', 'allUsers', 'log', 'progress') + ['title' => $p['name'], 'withMap' => true]);
     }
 
+    public function approveAdminProgress(string $id): void
+    {
+        $u = Auth::require('admin');
+        $p = $this->find($id);
+        $values = post('progress',[]);
+        $items = [];
+        $reason = (string)post('reason','');
+        if (is_array($values)) {
+            foreach ($values as $w=>$raw) {
+                if (!is_string($raw)) { flash('danger','درصد نامعتبر است.'); redirect('projects/'.$p['id'].'#admin-progress'); }
+                $s = trim(latin_digits($raw));
+                if ($s === '') continue;
+                if (!is_numeric($s)) { flash('danger','درصد نامعتبر است.'); redirect('projects/'.$p['id'].'#admin-progress'); }
+                $items[] = ['wbs'=>(string)$w,'progress'=>(float)$s,'reason'=>$reason];
+            }
+        }
+        $visit = trim(latin_digits((string)post('visit_id','')));
+        if ($visit !== '' && !ctype_digit($visit)) { flash('danger','شناسه بازدید نامعتبر است.'); redirect('projects/'.$p['id'].'#admin-progress'); }
+        try {
+            $r = \App\Services\AdminProgressService::approve((int)$p['id'],$u,null,[
+                'date'=>latin_digits((string)post('date','')), 'visit_id'=>$visit === '' ? null : (int)$visit,
+                'request_id'=>(string)post('request_id',''), 'confirm'=>post('confirm') === '1', 'items'=>$items]);
+            flash('success','پیشرفت مدیریتی ثبت شد: '.num($r['progress']['actual'],2).'٪');
+        } catch (\DomainException $e) { flash('danger','ثبت انجام نشد: '.$e->getMessage()); }
+        redirect('projects/'.$p['id'].'#admin-progress');
+    }
+
     public function create(): void
     {
         Auth::require('admin', 'controller');

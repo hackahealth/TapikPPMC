@@ -19,8 +19,8 @@ final class ProgressService
         // A direct approval establishes an authorized baseline, including zero/downward corrections.
         // Old evidence must not resurrect on cron; later formal reviews may advance the baseline.
         // A timestamp tie favors the direct decision (database review timestamps have second precision).
-        $direct = DB::one('SELECT a.approved_progress,a.created_at FROM field_progress_approvals a JOIN visits v ON v.id=a.visit_id AND v.project_id=a.project_id
-                           WHERE a.project_id=? AND a.wbs_code=? AND v.status="approved" AND DATE(v.checkin_at)=a.observed_date ORDER BY a.id DESC LIMIT 1', [$projectId, $wbs]);
+        $direct = DB::one('SELECT a.approved_progress,a.created_at FROM field_progress_approvals a LEFT JOIN visits v ON v.id=a.visit_id AND v.project_id=a.project_id
+                           WHERE a.project_id=? AND a.wbs_code=? AND (a.source="admin_direct" OR (a.source="visit" AND v.status="approved" AND DATE(v.checkin_at)=a.observed_date)) ORDER BY a.id DESC LIMIT 1', [$projectId, $wbs]);
         $after = $direct['created_at'] ?? null;
         $docs = DB::all('SELECT d.*, r.reviewed_at AS current_reviewed_at FROM documents d LEFT JOIN document_revisions r
                          ON r.document_id=d.id AND r.rev_no=d.current_rev AND r.status="reviewed"

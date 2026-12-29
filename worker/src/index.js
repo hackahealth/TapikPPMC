@@ -33,7 +33,7 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const SERVER_INFO = { name: 'tapikppmc', version: '2.3.3' };
+const SERVER_INFO = { name: 'tapikppmc', version: '2.3.4' };
 const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 const confirmation = { type: 'boolean', enum: [true], description: 'فقط با درخواست صریح کاربر' };
@@ -89,7 +89,16 @@ const TOOLS = [
     call: (a, api) => { if (a.confirm !== true) throw new Error('confirm=true required'); const { id, ...b } = a; return api('POST','/projects/'+enc(id)+'/field-progress',b); }
   },
   {
-    name: 'get_field_progress_history', description: 'سوابق تصمیمات مستقیم مدیر/کنترلر، درصد قبل و بعد، دلیل، شناسه بازدید و تاریخ',
+    name: 'approve_admin_progress', description: 'ثبت مستقیم درصد همه بندهای برگ WBS طبق تصمیم صریح مدیر با توکن write؛ بدون نیاز به پیوست یا وجود بند در چک‌لیست. تاریخ میلادی و دلیل اجباری؛ بازدید تأییدشده اختیاری. صفر و اصلاح کاهشی معتبر است. منبع admin_direct و تاریخچه ثبت می‌شود.',
+    inputSchema: { type:'object', additionalProperties:false, properties:{
+      id:{type:'string'}, visit_id:id, date:{type:'string',pattern:'^\\d{4}-\\d{2}-\\d{2}$'}, confirm:confirmation,
+      request_id:{type:'string',minLength:16,maxLength:64,description:'Unique idempotency key; reuse only for identical retry'},
+      items:{type:'array',minItems:1,maxItems:100,items:{type:'object',additionalProperties:false,properties:{wbs:{type:'string'},progress:{type:'number',minimum:0,maximum:100},reason:{type:'string',minLength:5,maxLength:1000}},required:['wbs','progress','reason']}}
+    },required:['id','date','confirm','request_id','items']},
+    call:(a,api)=>{if(a.confirm!==true)throw new Error('confirm=true required');const {id,...b}=a;return api('POST','/projects/'+enc(id)+'/admin-progress',b);}
+  },
+  {
+    name: 'get_field_progress_history', description: 'سوابق تصمیمات مستقیم مدیر/کنترلر، درصد قبل و بعد، دلیل، منبع (visit یا admin_direct)، شناسه بازدید اختیاری و تاریخ',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, limit, after: { type: 'integer', minimum: 0 } }, required: ['id'] },
     call: (a,api) => api('GET','/projects/'+enc(a.id)+'/field-progress'+qs(a,['limit','after'])),
   },

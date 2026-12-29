@@ -64,6 +64,30 @@ $field = function (string $label, $value, bool $ltr = false) {
   </div>
 </div>
 
+<?php if (Auth::is('admin')): ?>
+<div class="card mb-3 border-primary" id="admin-progress">
+  <div class="card-header">ثبت مستقیم پیشرفت توسط مدیر</div>
+  <div class="card-body">
+    <p class="small text-muted">فقط درصد بندهایی را که قصد تغییر دارید وارد کنید. ثبت با دلیل مکتوب، مستقل از مدارک و ادعای متقاضی است؛ صفر و اصلاح کاهشی نیز ثبت می‌شود.</p>
+    <form method="post" action="<?= url('projects/'.$p['id'].'/admin-progress') ?>">
+      <?= Csrf::field() ?>
+      <input type="hidden" name="request_id" value="<?= e(bin2hex(random_bytes(16))) ?>">
+      <div class="row g-2 mb-3">
+        <div class="col-md-4"><label class="form-label">تاریخ مبنا (میلادی)</label><input type="date" name="date" class="form-control" value="<?= e(date('Y-m-d')) ?>" max="<?= e(date('Y-m-d')) ?>" required></div>
+        <div class="col-md-4"><label class="form-label">شناسه بازدید تأییدشده (اختیاری)</label><input type="number" min="1" step="1" name="visit_id" class="form-control"></div>
+        <div class="col-md-12"><label class="form-label">دلیل / گزارش مبنا</label><textarea name="reason" class="form-control" minlength="5" maxlength="1000" required></textarea></div>
+      </div>
+      <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>کد</th><th>شرح</th><th>تأیید فعلی ٪</th><th>درصد جدید ٪</th></tr></thead><tbody>
+        <?php foreach ($wbs as $w): if (!$w['is_leaf'] || $w['pweight'] === null) continue; ?>
+          <tr><td><?= e($w['code']) ?></td><td><?= e($w['title']) ?></td><td><?= num($w['approved_progress'] ?? 0,2) ?></td><td><input class="form-control form-control-sm" style="max-width:120px" name="progress[<?= e($w['code']) ?>]" type="number" min="0" max="100" step="0.01" placeholder="بدون تغییر"></td></tr>
+        <?php endforeach; ?>
+      </tbody></table></div>
+      <label class="form-check mb-3"><input type="checkbox" class="form-check-input" name="confirm" value="1" required> ثبت این درصدها به عنوان تصمیم مدیریتی را تأیید می‌کنم.</label>
+      <button class="btn btn-primary">ثبت و محاسبه پیشرفت</button>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
 <div class="card mb-3">
   <div class="card-header">ساختار شکست کار و پیشرفت</div>
   <div class="table-responsive"><table class="table table-sm mb-0 small align-middle">
@@ -82,7 +106,7 @@ $field = function (string $label, $value, bool $ltr = false) {
     <?php endforeach; ?>
     </tbody>
   </table></div>
-  <div class="card-footer small text-muted">ثبت مستندات، بررسی تک‌به‌تک و تأیید پیشرفت هر بند در فاز ۲ فعال می‌شود.</div>
+  <div class="card-footer small text-muted">پیشرفت از مدارک، بازدیدها و تصمیمات تأییدشده محاسبه می‌شود.</div>
 </div>
 
 <div class="row g-3">
