@@ -280,6 +280,7 @@ final class ApiController
         $r = DB::one('SELECT r.*, t.sections_json FROM reports r JOIN report_templates t ON t.id = r.template_id WHERE r.id = ?', [(int)$id]) ?? json_out(['error' => 'not_found'], 404);
         if (!ReportService::canView($r)) json_out(['error' => 'forbidden'], 403);
         json_out(['id' => (int)$r['id'], 'title' => $r['title'], 'period' => $r['period'], 'status' => $r['status'], 'project_id' => $r['project_id'],
+            'review_assignee_id'=>$r['review_assignee_id']??null,'approved_by'=>$r['approved_by']??null,'approved_name'=>$r['approved_name']??null,
             'sections' => ReportService::sections($r), 'data' => json_decode((string)$r['data_json'], true), 'content' => json_decode((string)$r['content_json'], true)]);
     }
 
@@ -878,6 +879,10 @@ final class ApiController
         $bad = [];
         foreach ($in as $k => $v) {
             if (!preg_match('/^[a-z0-9_]{2,60}$/', (string)$k) || in_array($k, self::READONLY_SETTINGS, true)) { $bad[] = $k; continue; }
+            if ($k==='report_approver_user_id' && $v!==null && $v!=='') {
+                if ((!is_string($v) && !is_int($v)) || !ctype_digit((string)$v) || !DB::value('SELECT COUNT(*) FROM users WHERE id=? AND is_active=1 AND role IN ("admin","controller")',[(int)$v])) { $bad[]=$k; continue; }
+            }
+            if ($k==='report_media_templates_236') { $bad[]=$k; continue; }
             Settings::set((string)$k, $v === null ? null : (is_array($v) ? json_encode($v, JSON_UNESCAPED_UNICODE) : (string)$v));
             $done[] = $k;
         }
