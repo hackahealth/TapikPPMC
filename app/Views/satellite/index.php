@@ -36,7 +36,9 @@
   <?php endif; ?>
   <div class="card mb-3"><div class="card-header">فهرست تصاویر</div><ul class="list-group list-group-flush small">
     <?php foreach ($images as $i): ?><li class="list-group-item d-flex justify-content-between"><a target="_blank" href="<?= url('satellite/' . $i['id']) ?>"><?= jdate($i['captured_at']) ?> — <?= e(SS::SOURCES[$i['source']] ?? $i['source']) ?></a>
-      <span class="text-muted"><?= $i['cloud_pct'] !== null ? 'ابر ' . num($i['cloud_pct'], 0) . '٪' : '' ?></span></li><?php endforeach; ?>
+      <div class="text-end"><span class="text-muted"><?= $i['cloud_pct'] !== null ? 'ابر ' . num($i['cloud_pct'], 0) . '٪' : '' ?></span>
+      <span class="badge bg-<?= $i['report_status']==='approved'?'success':($i['report_status']==='rejected'?'danger':'secondary') ?>"><?= ['approved'=>'تأیید گزارش','rejected'=>'رد گزارش','pending'=>'در انتظار تأیید'][$i['report_status']] ?? 'در انتظار تأیید' ?></span>
+      <?php if (Auth::is('admin','controller')): ?><form method="post" class="mt-1 d-flex gap-1" action="<?= url('satellite/'.$i['id'].'/report-review') ?>"><?= Csrf::field() ?><?php if ($i['report_status']!=='approved'): ?><button class="btn btn-sm btn-outline-success" name="decision" value="approved">تأیید برای گزارش</button><?php endif; ?><?php if ($i['report_status']!=='rejected'): ?><button class="btn btn-sm btn-outline-danger" name="decision" value="rejected">رد</button><?php endif; ?></form><?php endif; ?></div></li><?php endforeach; ?>
   </ul>
   <?php if ($p['lat']): ?><div class="card-footer small"><a target="_blank" rel="noopener" href="https://livingatlas.arcgis.com/wayback/#mapCenter=<?= (float)$p['lng'] ?>%2C<?= (float)$p['lat'] ?>%2C16">آرشیو تاریخی Esri Wayback (فقط مشاهده)</a></div><?php endif; ?>
   </div>

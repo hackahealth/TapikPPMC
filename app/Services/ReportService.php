@@ -19,6 +19,7 @@ final class ReportService
     public const SOURCES = [
         'profile' => 'مشخصات نیروگاه', 'progress' => 'پیشرفت وزنی و انحراف', 'documents' => 'مدارک بررسی‌شده در دوره', 'visits' => 'بازدیدهای دوره',
         'warnings' => 'هشدارهای باز نیروگاه', 'forecast' => 'پیش‌بینی بهره‌برداری نیروگاه', 'scurve' => 'منحنی S (برنامه/واقعی)',
+        'monthly_photos' => 'تصاویر بازدیدهای تأییدشده ماه', 'monthly_satellite' => 'تصاویر ماهواره‌ای تأییدشده ماه',
         'portfolio' => 'وضعیت کلی پروژه‌ها', 'forecast6' => 'پیش‌بینی مگاوات ۶ ماه', 'warnings_all' => 'همه هشدارهای باز',
     ];
 
@@ -31,7 +32,13 @@ final class ReportService
     public static function sections(array $template): array
     {
         $s = json_decode((string)$template['sections_json'], true);
-        return is_array($s) ? $s : [];
+        if (!is_array($s)) return [];
+        // Never retroactively add newly introduced image sections to a frozen old report.
+        if (in_array($template['status'] ?? '', ['approved','published'], true)) {
+            $data = json_decode((string)($template['data_json'] ?? ''), true) ?: [];
+            $s = array_values(array_filter($s, fn($v)=>!in_array($v['source'] ?? '', ['monthly_photos','monthly_satellite'],true) || array_key_exists($v['key'],$data)));
+        }
+        return $s;
     }
 
     /** Snapshot of all auto data for a report. */
@@ -47,6 +54,8 @@ final class ReportService
                 'progress' => self::progress($p, $to),
                 'documents' => self::documents($p, $from, $to),
                 'visits' => self::visits($p, $from, $to),
+                'monthly_photos' => ReportMediaService::collect('photo', $p, $from, $to),
+                'monthly_satellite' => ReportMediaService::collect('satellite', $p, $from, $to),
                 'warnings' => self::warnings($p),
                 'forecast' => self::forecast($p),
                 'scurve' => self::scurve($p),
@@ -270,11 +279,32 @@ final class ReportService
         return $r['project_id'] && \App\Core\Auth::canViewProject((int)$r['project_id']) && \App\Core\Auth::is('applicant');
     }
 
-    public static function signers(): array
+    public static function approverOptions(): array
     {
+        return DB::all('SELECT id,full_name,role FROM users WHERE is_active=1 AND role IN ("admin","controller") ORDER BY full_name,id');
+    }
+
+    public static function configuredApprover(): ?array
+    {
+        $id = (int)Settings::get('report_approver_user_id','0');
+        if (!$id) return null;
+        return DB::one('SELECT id,full_name,role FROM users WHERE id=? AND is_active=1 AND role IN ("admin","controller")', [$id]);
+    }
+
+    public static function canApprove(array $r, array $u): bool
+    {
+        if (($r['status'] ?? '') !== 'review') return false;
+        $assigned = (int)($r['review_assignee_id'] ?? 0);
+        return $assigned ? (int)$u['id'] === $assigned && in_array($u['role'],['admin','controller'],true) : $u['role'] === 'admin';
+    }
+
+    public static function signers(array $r): array
+    {
+        $approved = !empty($r['approved_at']);
+        $pending = !empty($r['review_assignee_id']) ? ($r['assignee_name'] ?? '') : (self::configuredApprover()['full_name'] ?? '');
         return [
-            ['تهیه‌کننده', (string)Settings::get('report_preparer', '')],
-            ['تأییدکننده', (string)Settings::get('report_approver', 'یعقوب طیبی')],
+            ['تهیه‌کننده', (string)(Settings::get('report_preparer') ?: $r['preparer'])],
+            ['تأییدکننده', (string)($approved ? (($r['approved_name'] ?? '') ?: ($r['approver'] ?? '')) : $pending)],
         ];
     }
 }

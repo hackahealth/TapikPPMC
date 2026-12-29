@@ -10,6 +10,11 @@ final class Migrator
 {
     /** Column additions for databases created by older versions: [table, column, definition] */
     private const COLUMNS = [
+        ['satellite_images', 'report_status', "VARCHAR(16) NOT NULL DEFAULT 'pending'"],
+        ['satellite_images', 'report_reviewed_by', 'INT UNSIGNED NULL'],
+        ['satellite_images', 'report_reviewed_at', 'DATETIME NULL'],
+        ['reports', 'review_assignee_id', 'INT UNSIGNED NULL'],
+        ['reports', 'approved_name', 'VARCHAR(150) NULL'],
         ['projects', 'location_approved_at', 'DATETIME NULL'],
         ['projects', 'location_approved_by', 'INT UNSIGNED NULL'],
         ['projects', 'forecast_override_date', 'DATE NULL'],
@@ -69,6 +74,7 @@ final class Migrator
         }
         self::runSchema(DB::pdo());
         Seeder::all();
+        Seeder::upgradeReportMediaTemplates();
         $old = Settings::get('schema_version');
         Settings::set('schema_version', APP_VERSION);
         if ($old && $old !== APP_VERSION) {

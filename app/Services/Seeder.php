@@ -106,6 +106,38 @@ final class Seeder
             'sections_json' => json_encode($t['overall'], JSON_UNESCAPED_UNICODE), 'is_approved' => 0, 'updated_at' => now_utc()]);
     }
 
+    /** Upgrade existing custom templates without replacing their text sections or ordering. */
+    public static function upgradeReportMediaTemplates(): void
+    {
+        if (\App\Core\Settings::get('report_media_templates_236') === '1') return;
+        $defaults = require APP_ROOT . '/app/Data/report_template.php';
+        foreach (DB::all('SELECT * FROM report_templates') as $t) {
+            $s = json_decode((string)$t['sections_json'], true);
+            if (!is_array($s)) continue;
+            $new = $s;
+            foreach ($defaults[$t['scope']] ?? [] as $section) {
+                if (!in_array($section['source'] ?? '', ['monthly_photos','monthly_satellite'], true)) continue;
+                if (in_array($section['source'], array_column($new,'source'), true)) continue;
+                while (in_array($section['key'], array_column($new,'key'), true)) $section['key'] .= '_';
+                $new[] = $section;
+            }
+            if ($new !== $s) DB::update('report_templates', ['sections_json'=>json_encode($new,JSON_UNESCAPED_UNICODE), 'is_approved'=>0, 'updated_at'=>now_utc()], 'id=?', [$t['id']]);
+        }
+        // Populate only the new image sections for existing drafts; preserve all narrative and progress numbers.
+        foreach (DB::all('SELECT r.*,t.sections_json FROM reports r JOIN report_templates t ON t.id=r.template_id WHERE r.status="draft"') as $r) {
+            $data=json_decode((string)$r['data_json'],true) ?: [];
+            $p=$r['project_id']?DB::one('SELECT * FROM projects WHERE id=?',[$r['project_id']]):null;
+            if ($r['project_id'] && !$p) continue;
+            [$from,$to]=ReportService::range($r['period']);
+            $old=$data;
+            foreach (ReportService::sections($r) as $s) if (in_array($s['source']??'',['monthly_photos','monthly_satellite'],true) && !array_key_exists($s['key'],$data)) {
+                $data[$s['key']]=ReportMediaService::collect($s['source']==='monthly_photos'?'photo':'satellite',$p,$from,$to);
+            }
+            if ($data!==$old) DB::update('reports',['data_json'=>json_encode($data,JSON_UNESCAPED_UNICODE),'updated_at'=>now_utc()],'id=? AND status="draft"',[$r['id']]);
+        }
+        \App\Core\Settings::set('report_media_templates_236','1');
+    }
+
     public static function all(): array
     {
         $r = ['wbs' => self::wbs(), 'mdl' => self::mdl(), 'checklist' => self::checklist()];

@@ -13,6 +13,8 @@ return [
         ['key' => 'warnings',   'title' => '۸. هشدارها',                              'type' => 'auto', 'source' => 'warnings'],
         ['key' => 'forecast',   'title' => '۹. پیش‌بینی تاریخ بهره‌برداری',           'type' => 'auto', 'source' => 'forecast'],
         ['key' => 'recommend',  'title' => '۱۰. پیشنهادها و اقدامات اصلاحی',          'type' => 'text', 'hint' => 'اقدامات لازم از سوی متقاضی و پیشنهاد به کارفرما (مثلاً درخواست برنامه جبرانی).'],
+        ['key' => 'monthly_photos', 'title' => 'تصاویر بازدیدهای تأییدشده ماه', 'type' => 'auto', 'source' => 'monthly_photos'],
+        ['key' => 'monthly_satellite', 'title' => 'تصاویر ماهواره‌ای تأییدشده ماه', 'type' => 'auto', 'source' => 'monthly_satellite'],
     ],
     'overall' => [
         ['key' => 'summary',    'title' => '۱. خلاصه مدیریتی',                       'type' => 'text', 'hint' => 'وضعیت کل پروژه‌های تحت نظارت، مگاوات در بهره‌برداری، روند و نکات مهم دوره.'],
@@ -21,5 +23,7 @@ return [
         ['key' => 'warnings',   'title' => '۴. پروژه‌های دارای هشدار',               'type' => 'auto', 'source' => 'warnings_all'],
         ['key' => 'analysis',   'title' => '۵. تحلیل',                               'type' => 'text', 'hint' => 'تحلیل علل تاخیر رایج، گلوگاه‌ها (مجوز، تامین مالی، تجهیزات، اتصال به شبکه) و ریسک‌ها.'],
         ['key' => 'recommend',  'title' => '۶. پیشنهاد به کارفرما',                   'type' => 'text', 'hint' => 'اقدامات پیشنهادی به شرکت برق منطقه‌ای یزد.'],
+        ['key' => 'monthly_photos', 'title' => 'تصاویر بازدیدهای تأییدشده ماه', 'type' => 'auto', 'source' => 'monthly_photos'],
+        ['key' => 'monthly_satellite', 'title' => 'تصاویر ماهواره‌ای تأییدشده ماه', 'type' => 'auto', 'source' => 'monthly_satellite'],
     ],
 ];

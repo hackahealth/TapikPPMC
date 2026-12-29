@@ -1,4 +1,14 @@
 <?php $x = $x ?? []; ?>
+<?php if (!empty($x['images']) && !empty($reportId)): ?>
+<div class="row g-3">
+<?php foreach($x['images'] as $im): ?>
+<figure class="col-md-6 mb-3" style="break-inside:avoid">
+  <img src="<?= url('reports/'.$reportId.'/image/'.$im['kind'].'/'.(int)$im['id']) ?>" alt="<?= e($im['caption'] ?: 'تصویر گزارش') ?>" class="img-fluid rounded border w-100" style="max-height:340px;object-fit:contain">
+  <figcaption class="small text-muted text-center mt-1"><?= e($im['project']) ?> · <?= jdate($im['date']) ?><?php if ($im['caption']): ?> · <?= e($im['caption']) ?><?php endif; ?></figcaption>
+</figure>
+<?php endforeach; ?>
+</div>
+<?php endif; ?>
 <?php if (!empty($x['rows'])): ?><div class="table-responsive"><table class="table table-sm table-bordered small mb-1">
 <?php if (!empty($x['head'])): ?><thead class="table-light"><tr><?php foreach ($x['head'] as $h): ?><th><?= e($h) ?></th><?php endforeach; ?></tr></thead><?php endif; ?>
 <tbody><?php foreach ($x['rows'] as $row): ?><tr><?php foreach ($row as $c): ?><td><?= e($c) ?></td><?php endforeach; ?></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>

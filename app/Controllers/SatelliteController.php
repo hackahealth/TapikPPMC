@@ -69,6 +69,19 @@ final class SatelliteController
         redirect('projects/' . $p['id'] . '/satellite');
     }
 
+    public function reportReview(string $id): void
+    {
+        $u = Auth::require('admin','controller');
+        $i = DB::one('SELECT * FROM satellite_images WHERE id=?',[(int)$id]) ?? abort(404);
+        $p = $this->project((string)$i['project_id']);
+        $decision = (string)post('decision');
+        if (!in_array($decision,['approved','rejected'],true)) abort(400);
+        DB::update('satellite_images',['report_status'=>$decision,'report_reviewed_by'=>$u['id'],'report_reviewed_at'=>now_utc()],'id=?',[$i['id']]);
+        AuditLog::write('satellite.report_review','project',(int)$p['id'],['image'=>(int)$i['id'],'before'=>$i['report_status'],'after'=>$decision],(int)$u['id']);
+        flash('success',$decision==='approved'?'تصویر برای درج در گزارش تأیید شد.':'تصویر برای گزارش رد شد.');
+        redirect('projects/'.$p['id'].'/satellite');
+    }
+
     public function image(string $id): void
     {
         Auth::require();
