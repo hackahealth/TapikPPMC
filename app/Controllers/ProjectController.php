@@ -289,7 +289,7 @@ final class ProjectController
         $d['geofence_margin_m'] = max(0, min(5000, (int)latin_digits((string)post('geofence_margin_m', '200'))));
         $d['row_no'] = ($r = latin_digits((string)post('row_no', ''))) !== '' && ctype_digit($r) ? (int)$r : null;
         $d['employer_rep_mobile'] = normalize_mobile(post('employer_rep_mobile')) ?: null;
-        foreach (['start_date', 'cod_planned'] as $f) {
+        foreach (['start_date', 'cod_planned', 'forecast_override_date'] as $f) {
             $v = (string)post($f, '');
             $d[$f] = $v === '' ? null : Jalali::parse($v);
             if ($v !== '' && $d[$f] === null) {

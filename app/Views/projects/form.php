@@ -65,6 +65,7 @@ $input = function (string $k, string $label, string $col = 'col-md-4', string $e
       ?>
       <div class="col-md-6"><label class="form-label">تاریخ شروع</label><input name="start_date" class="form-control form-control-sm<?= $cls('start_date') ?>" value="<?= $dateVal('start_date') ?>" placeholder="۱۴۰۵/۰۱/۱۵"><?= $err('start_date') ?></div>
       <div class="col-md-6"><label class="form-label">تاریخ بهره‌برداری برنامه‌ای</label><input name="cod_planned" class="form-control form-control-sm<?= $cls('cod_planned') ?>" value="<?= $dateVal('cod_planned') ?>" placeholder="۱۴۰۶/۰۶/۳۱"><?= $err('cod_planned') ?></div>
+      <div class="col-md-6"><label class="form-label">پیش‌بینی مدیریتی بهره‌برداری (اختیاری)</label><input name="forecast_override_date" class="form-control form-control-sm<?= $cls('forecast_override_date') ?>" value="<?= $dateVal('forecast_override_date') ?>" placeholder="۱۴۰۵/۱۰/۲۰"><?= $err('forecast_override_date') ?></div>
       <div class="col-md-6"><label class="form-label">لوگو (PNG/JPG تا ۱ مگابایت)</label><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" class="form-control form-control-sm"></div>
       <?php $input('geofence_margin_m', 'حاشیه مجاز حضور بازرس (متر)', 'col-md-6', 'inputmode="numeric"'); ?>
       <div class="col-12"><label class="form-label">توضیحات</label><textarea name="notes" rows="3" class="form-control form-control-sm"><?= $v('notes') ?></textarea></div>

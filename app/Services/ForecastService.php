@@ -29,6 +29,40 @@ final class ForecastService
         ['4.3', 1, 1, 'تست و راه‌اندازی'],
     ];
 
+    /** Refresh the stored forecast from the latest persisted project and approved progress. */
+    public static function refresh(int $id): ?array
+    {
+        $p = DB::one('SELECT * FROM projects WHERE id=?', [$id]);
+        return $p ? self::compute($p) : null;
+    }
+
+    /** Keep managerial prediction distinct from the algorithm and preserve risk signals. */
+    public static function resolve(array $p, array $sum, array $leaf, ?string $automatic, string $today, string $six): array
+    {
+        $manual = $p['forecast_override_date'] ?? null;
+        $forecast = $manual ?: $automatic;
+        $notes = [];
+        if ($manual) {
+            $notes[] = 'پیش‌بینی مدیریتی';
+            if ($automatic && $automatic !== $manual) $notes[] = 'برآورد خودکار: ' . Jalali::format($automatic);
+        }
+        $validity = (string)($p['connection_permit_validity'] ?? '');
+        $noPermit = str_contains($validity, 'صادر نشده');
+        $permitDate = Jalali::parse($validity);
+        $expired = $permitDate !== null && $permitDate < $today;
+        if ($expired) $notes[] = 'اعتبار مجوز اتصال منقضی شده؛ نیازمند پیگیری';
+        if ($noPermit) $notes[] = 'مجوز اتصال صادر نشده';
+        if ($manual && $manual < $today) $notes[] = 'تاریخ پیش‌بینی مدیریتی سپری شده';
+        $cat = 'unlikely';
+        if (!$noPermit && $forecast && $forecast >= $today && $forecast <= $six && $sum['actual'] >= 80 && (float)($leaf['3.1.3'] ?? 0) >= 100 && !$expired && (!$manual || !$automatic || $automatic <= $manual)) {
+            $cat = 'certain';
+        } elseif (!$noPermit && $forecast && $forecast >= $today && $sum['actual'] >= 45 && (float)($leaf['3.1.1'] ?? 0) >= 50) {
+            $cat = 'likely';
+        }
+        if ((float)$p['operating_mw'] > 0 && $cat === 'unlikely' && !$noPermit && $forecast >= $today) $cat = 'likely';
+        return [$forecast, $cat, $notes];
+    }
+
     public static function compute(array $p): ?array
     {
         $remaining = max(0, (float)$p['capacity_mw'] - (float)$p['operating_mw']);
@@ -77,17 +111,9 @@ final class ForecastService
         $gateDate = date('Y-m-d', strtotime("+$gateMonths months"));
 
         $cands = array_filter([$rateDate, $spiDate, $gateDate]);
-        $forecast = $cands ? max($cands) : ($p['cod_planned'] ?: null);
-        $six = date('Y-m-d', strtotime('+6 months'));
-        $noPermit = str_contains((string)$p['connection_permit_validity'], 'صادر نشده');
-        if ($noPermit) $notes[] = 'مجوز اتصال صادر نشده';
-        $cat = 'unlikely';
-        if (!$noPermit && $forecast && $forecast <= $six && $sum['actual'] >= 80 && (float)($leaf['3.1.3'] ?? 0) >= 100) {
-            $cat = 'certain';
-        } elseif (!$noPermit && $forecast && $sum['actual'] >= 45 && (float)($leaf['3.1.1'] ?? 0) >= 50) {
-            $cat = 'likely';
-        }
-        if ((float)$p['operating_mw'] > 0 && $cat === 'unlikely') $cat = 'likely';
+        $automatic = $cands ? max($cands) : ($p['cod_planned'] ?: null);
+        [$forecast, $cat, $riskNotes] = self::resolve($p, $sum, $leaf, $automatic, date('Y-m-d'), date('Y-m-d', strtotime('+6 months')));
+        $notes = array_merge($riskNotes, $notes);
         $row = ['project_id' => $p['id'], 'computed_at' => now_utc(), 'forecast_cod' => $forecast, 'category' => $cat,
             'method_rate' => $rateDate, 'method_spi' => $spiDate, 'method_gate' => $gateDate, 'remaining_mw' => $remaining,
             'notes' => mb_substr(implode('؛ ', $notes), 0, 500)];

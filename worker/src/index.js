@@ -241,7 +241,7 @@ const TOOLS = [
   },
   // ----- write tools (token needs "write" scope; same role rules as the web panel) -----
   {
-    name: 'upsert_projects', description: 'ورود یا ویرایش گروهی نیروگاه‌ها. هر مورد با id یا code یا (پروانه/سرمایه‌گذار) تطبیق داده می‌شود؛ اگر نبود ساخته می‌شود. فیلدها: code, row_no, name, investor (برای ساخت الزامی), permit_no, contract_type, county, location_desc, substation, voltage_kv, capacity_mw, operating_mw, lat, lng, employer_rep_name, employer_rep_mobile, applicant_rep_name, applicant_rep_mobile, epc_contractor, start_date, cod_planned (میلادی یا شمسی), status, notes',
+    name: 'upsert_projects', description: 'ورود یا ویرایش گروهی نیروگاه‌ها. هر مورد با id یا code یا (پروانه/سرمایه‌گذار) تطبیق داده می‌شود؛ اگر نبود ساخته می‌شود. فیلدها: code, row_no, name, investor (برای ساخت الزامی), permit_no, contract_type, county, location_desc, substation, voltage_kv, capacity_mw, operating_mw, lat, lng, employer_rep_name, employer_rep_mobile, applicant_rep_name, applicant_rep_mobile, epc_contractor, start_date, cod_planned (میلادی یا شمسی), forecast_override_date (پیش‌بینی مدیریتی، میلادی یا شمسی؛ null برای حذف), status, notes',
     inputSchema: { type: 'object', properties: { projects: { type: 'array', items: { type: 'object' } } }, required: ['projects'] },
     call: (a, api) => api('POST', '/projects', { projects: a.projects }),
   },

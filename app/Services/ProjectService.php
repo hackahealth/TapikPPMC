@@ -205,6 +205,7 @@ final class ProjectService
         $d = array_intersect_key($d, array_flip(self::dbFields()));
         $id = DB::insert('projects', $d);
         self::copyWbs($id);
+        if (!empty($d['forecast_override_date'])) ForecastService::refresh($id);
         if ($log) {
             AuditLog::write('project.create', 'project', $id, ['code' => $d['code'], 'name' => $d['name']]);
         }
@@ -261,6 +262,9 @@ final class ProjectService
                 AuditLog::write('project.update', 'project', $id, ['changes' => $changes]);
             }
         }
+        if (array_intersect_key($changes, array_flip(['cod_planned','forecast_override_date','status','monitoring_paused','capacity_mw','operating_mw','connection_permit_validity']))) {
+            ForecastService::refresh($id);
+        }
         return $changes;
     }
 
@@ -269,7 +273,7 @@ final class ProjectService
         return ['code', 'row_no', 'name', 'logo_path', 'investor', 'permit_no', 'contract_type', 'county', 'location_desc',
             'substation', 'voltage_kv', 'capacity_mw', 'operating_mw', 'connection_permit_validity', 'lat', 'lng',
             'polygon_geojson', 'area_ha', 'geofence_margin_m', 'employer_rep_name', 'employer_rep_mobile', 'applicant_rep_name',
-            'applicant_rep_mobile', 'epc_contractor', 'start_date', 'cod_planned', 'status', 'monitoring_paused', 'notes', 'created_by', 'created_at'];
+            'applicant_rep_mobile', 'epc_contractor', 'start_date', 'cod_planned', 'forecast_override_date', 'status', 'monitoring_paused', 'notes', 'created_by', 'created_at'];
     }
 
     public static function copyWbs(int $projectId): void

@@ -61,7 +61,7 @@ final class ApiController
     private static function pub(array $p): array
     {
         return array_intersect_key($p, array_flip(['id', 'code', 'row_no', 'name', 'investor', 'permit_no', 'contract_type', 'county', 'location_desc', 'monitoring_paused', 'substation', 'voltage_kv',
-            'capacity_mw', 'operating_mw', 'connection_permit_validity', 'lat', 'lng', 'area_ha', 'employer_rep_name', 'applicant_rep_name', 'epc_contractor', 'start_date', 'cod_planned', 'status']));
+            'capacity_mw', 'operating_mw', 'connection_permit_validity', 'lat', 'lng', 'area_ha', 'employer_rep_name', 'applicant_rep_name', 'epc_contractor', 'start_date', 'cod_planned', 'forecast_override_date', 'status']));
     }
 
     public function me(): void
@@ -334,6 +334,13 @@ final class ApiController
             $d = array_intersect_key((array)$d, array_flip([...ProjectService::dbFields(), 'id']));
             unset($d['created_by'], $d['created_at'], $d['logo_path']);
             foreach (['start_date', 'cod_planned'] as $k) if (!empty($d[$k]) && !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$d[$k])) $d[$k] = Jalali::parse((string)$d[$k]);
+            if (array_key_exists('forecast_override_date', $d)) {
+                $raw = $d['forecast_override_date'];
+                $d['forecast_override_date'] = is_string($raw) ? Jalali::parse($raw) : null;
+                if ($raw !== null && $raw !== '' && $d['forecast_override_date'] === null) {
+                    $out[] = ['action'=>'error','error'=>'invalid_forecast_override_date']; continue;
+                }
+            }
             $ex = !empty($d['id']) ? DB::one('SELECT * FROM projects WHERE id = ?', [(int)$d['id']]) : (!empty($d['code']) ? DB::one('SELECT * FROM projects WHERE code = ?', [$d['code']]) : null);
             $ex ??= empty($d['investor']) ? null : ProjectService::findExisting($d);
             unset($d['id']);
