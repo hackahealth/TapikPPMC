@@ -13,7 +13,7 @@ use App\Services\AiClient;
 use App\Services\Notify;
 use App\Services\ReportService as RS;
 use App\Services\ReportMediaService;
-use App\Services\FileStore;
+use App\Services\ReportImageVariant;
 use App\Services\VisitPlanService as VPS;
 
 final class ReportController
@@ -199,7 +199,9 @@ final class ReportController
         Auth::require();
         $r=$this->find($id);
         $m=ReportMediaService::find($r,$kind,(int)$mid) ?? abort(404);
-        FileStore::send($m['stored_path'],basename($m['stored_path']),$m['sha256'],true);
+        $variant=(string)query('variant','original');
+        if (!in_array($variant,['original','preview','print'],true)) abort(400);
+        ReportImageVariant::send(ReportImageVariant::resolve($m,$kind,$variant));
     }
 
     public function docx(string $id): void
@@ -222,7 +224,7 @@ final class ReportController
                 if (!empty($x['note'])) $d->paragraph($x['note'], false, 'start', 20);
                 foreach ($x['images']??[] as $im) {
                     $file=ReportMediaService::find($r,(string)$im['kind'],(int)$im['id']);
-                    if (!$file || !$d->image($file['path'])) {
+                    if (!$file || !$d->image(ReportImageVariant::resolve($file,(string)$im['kind'],'print')['path'])) {
                         $d->paragraph('تصویر قابل درج نیست یا مجوز آن لغو شده است.',false,'center',20);
                     }
                     $d->paragraph($im['project'].' — '.jdate($im['date']).($im['caption']?' — '.$im['caption']:''),false,'center',20);

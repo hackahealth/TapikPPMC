@@ -206,6 +206,7 @@ $r->get('/api/v1/reports', [ApiController::class, 'reports']);
 $r->post('/api/v1/reports', [ApiController::class, 'createReport']);
 $r->get('/api/v1/reports/{id}', [ApiController::class, 'report']);
 $r->post('/api/v1/reports/{id}/sections', [ApiController::class, 'reportSections']);
+$r->post('/api/v1/reports/{id}/refresh', [ApiController::class, 'refreshReport']);
 $r->post('/api/v1/projects', [ApiController::class, 'upsertProjects']);
 $r->post('/api/v1/projects/{id}/wbs', [ApiController::class, 'projectWbs']);
 $r->get('/api/v1/pending', [ApiController::class, 'pending']);

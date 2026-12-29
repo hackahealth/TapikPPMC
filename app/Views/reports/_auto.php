@@ -3,7 +3,10 @@
 <div class="row g-3">
 <?php foreach($x['images'] as $im): ?>
 <figure class="col-md-6 mb-3" style="break-inside:avoid">
-  <img src="<?= url('reports/'.$reportId.'/image/'.$im['kind'].'/'.(int)$im['id']) ?>" alt="<?= e($im['caption'] ?: 'تصویر گزارش') ?>" class="img-fluid rounded border w-100" style="max-height:340px;object-fit:contain">
+  <?php $imageUrl=url('reports/'.$reportId.'/image/'.$im['kind'].'/'.(int)$im['id']); $printing=($imageProfile??'preview')==='print'; ?>
+  <?php if (!$printing): ?><a href="<?= e($imageUrl.'?variant=original') ?>" target="_blank" rel="noopener" title="نمایش تصویر اصلی"><?php endif; ?>
+  <img src="<?= e($imageUrl.'?variant='.($printing?'print':'preview')) ?>" alt="<?= e($im['caption'] ?: 'تصویر گزارش') ?>" class="img-fluid rounded border w-100 report-image" loading="<?= $printing?'eager':'lazy' ?>" decoding="async" style="max-height:340px;object-fit:contain;<?= $printing?'':'aspect-ratio:4/3' ?>">
+  <?php if (!$printing): ?></a><?php endif; ?>
   <figcaption class="small text-muted text-center mt-1"><?= e($im['project']) ?> · <?= jdate($im['date']) ?><?php if ($im['caption']): ?> · <?= e($im['caption']) ?><?php endif; ?></figcaption>
 </figure>
 <?php endforeach; ?>

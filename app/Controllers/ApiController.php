@@ -300,6 +300,23 @@ final class ApiController
         json_out(['ok' => true, 'updated' => $set, 'editable_keys' => array_keys($content)]);
     }
 
+    /** Refresh a draft's approved evidence snapshot without altering narrative or progress. */
+    public function refreshReport(string $id): void
+    {
+        $u = $this->staff();
+        if (!ctype_digit($id) || (int)$id < 1) json_out(['error'=>'bad_request'], 400);
+        $b = $this->body();
+        $scope = $b['scope'] ?? 'media';
+        if (!in_array($scope, ['media', 'all'], true)) json_out(['error'=>'bad_scope'], 400);
+        try {
+            $out = ReportService::refreshDraft((int)$id, $scope, (int)$u['id'], (int)$this->token['id']);
+        } catch (\DomainException $e) {
+            $code = $e->getMessage();
+            json_out(['error'=>$code], $code === 'not_found' ? 404 : ($code === 'forbidden' ? 403 : 409));
+        }
+        json_out($out);
+    }
+
     public function createReport(): void
     {
         $u = $this->auth('write');
@@ -1009,6 +1026,7 @@ final class ApiController
                 '/media/{id}' => $get('فایل عکس/فیلم', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
                 '/media/{id}/decide' => ['post' => $post('تصمیم درباره فایل قرنطینه {decision, note} (write، مدیر)')],
                 '/users' => ['post' => $post('ساخت/ویرایش کاربر {username, full_name, role, mobile, password, project_ids} (write، مدیر)')],
+                '/reports/{id}/refresh' => ['post' => $post('به‌روزرسانی داده‌های تأییدشده پیش‌نویس (admin/controller, write)؛ scope=media پیش‌فرض، all برای بازسازی همه جداول')],
                 '/reports/{id}/sections' => ['post' => ['summary' => 'نوشتن بخش‌های متنی گزارش پیش‌نویس (write)', 'parameters' => [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]],
                     'requestBody' => ['content' => ['application/json' => ['schema' => ['type' => 'object', 'properties' => ['sections' => ['type' => 'object', 'additionalProperties' => ['type' => 'string']]]]]]], 'responses' => ['200' => ['description' => 'OK']]]],
             ]]);

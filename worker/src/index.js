@@ -235,6 +235,11 @@ const TOOLS = [
     call: (a, api) => api('POST', '/reports', a),
   },
   {
+    name: 'refresh_report', description: 'به‌روزرسانی داده‌های تأییدشده گزارش پیش‌نویس (مدیر/کنترلر با دسترسی write). scope=media (پیش‌فرض): تصاویر و بازدیدها؛ درصد پیشرفت و متن ثابت می‌ماند. all: بازسازی همه جداول تأییدشده. سپس get_report را فراخوانی کنید.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', minimum: 1 }, scope: { type: 'string', enum: ['media', 'all'], default: 'media' } }, required: ['id'] },
+    call: (a, api) => { if (!Number.isInteger(a.id) || a.id<1 || !['media','all'].includes(a.scope??'media')) throw new Error('Invalid report id or scope'); return api('POST', '/reports/' + enc(a.id) + '/refresh', { scope: a.scope??'media' }); },
+  },
+  {
     name: 'write_report_sections', description: 'نوشتن بخش‌های متنی گزارش پیش‌نویس بر اساس داده‌های همان گزارش. sections: {کلید بخش: متن}. فقط از داده‌های گزارش استفاده کنید.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, sections: { type: 'object', additionalProperties: { type: 'string' } } }, required: ['id', 'sections'] },
     call: (a, api) => api('POST', '/reports/' + enc(a.id) + '/sections', { sections: a.sections }),

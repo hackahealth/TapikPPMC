@@ -1,0 +1,27 @@
+name: Report refresh and image regression
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'index.php'
+      - 'worker/**'
+      - 'tests/report*.php'
+      - '.github/workflows/report-performance-tests.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd, mbstring, zip
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: find app -name '*.php' -print0 | xargs -0 -n1 php -l && php -l index.php
+      - run: php tests/report_media.php && php tests/report_refresh.php && php tests/report_image_variant.php
+      - run: node worker/test.mjs

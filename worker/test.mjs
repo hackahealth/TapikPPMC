@@ -199,3 +199,30 @@ assert.equal(adminResult.structuredContent.items[0].source,'admin_direct');
 assert.equal(adminResult.structuredContent.items[0].approved,0);
 assert.equal(adminCalls,1);
 console.log('Admin direct MCP fixture OK');
+
+// #24: explicit MCP refresh, default media only, no mutation on invalid arguments.
+const refreshTool = tools.find(t=>t.name==='refresh_report');
+assert(refreshTool && refreshTool.inputSchema.properties.scope.default==='media');
+let refreshed=0;
+globalThis.fetch=async (url, opts)=>{
+  refreshed++;
+  assert.equal(url,'https://site.invalid/api/v1/reports/90/refresh');
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  assert.equal(opts.method,'POST');
+  const body=JSON.parse(opts.body);
+  assert(['media','all'].includes(body.scope));
+  return Response.json({ok:true,id:90,status:'draft',scope:body.scope,updated:['monthly_photos']});
+};
+for(const args of [{id:90},{id:90,scope:'all'}]) {
+  const res=await rpc('tools/call',{name:'refresh_report',arguments:args});
+  assert.equal(res.structuredContent.scope,args.scope??'media');
+}
+for(const args of [{id:0},{id:'90'},{id:90,scope:'invalid'}]) {
+  assert((await rpc('tools/call',{name:'refresh_report',arguments:args})).isError);
+}
+assert.equal(refreshed,2);
+for(const status of [403,409]) {
+  globalThis.fetch=async()=>Response.json({error:'not_editable'},{status});
+  assert((await rpc('tools/call',{name:'refresh_report',arguments:{id:90}})).isError);
+}
+console.log('Report refresh default, explicit full, invalid argument and access/frozen errors OK');

@@ -245,6 +245,52 @@ final class ReportService
         DB::update('reports', ['data_json' => json_encode(self::buildData($p, $r['period'], self::sections($t)), JSON_UNESCAPED_UNICODE), 'updated_at' => now_utc()], 'id = ?', [$r['id']]);
     }
 
+    /** API refresh: lock the report, never write narrative, approval state or project data. */
+    public static function refreshDraft(int $id, string $scope, int $userId, int $tokenId): array
+    {
+        if (!in_array($scope, ['media', 'all'], true)) throw new \DomainException('bad_scope');
+        return DB::tx(function () use ($id, $scope, $userId, $tokenId) {
+            $r = DB::one('SELECT * FROM reports WHERE id=? FOR UPDATE', [$id]);
+            if (!$r) throw new \DomainException('not_found');
+            if (!self::canView($r)) throw new \DomainException('forbidden');
+            if ($r['status'] !== 'draft') throw new \DomainException('not_editable');
+            $t = DB::one('SELECT * FROM report_templates WHERE id=?', [$r['template_id']]);
+            $p = $r['project_id'] ? DB::one('SELECT * FROM projects WHERE id=?', [$r['project_id']]) : null;
+            if (!$t || ($r['project_id'] && !$p)) throw new \DomainException('missing_source');
+            $before = json_decode((string)$r['data_json'], true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($before)) throw new \DomainException('invalid_snapshot');
+            $next = $before;
+            $sections = self::sections($t);
+            if ($scope === 'all') {
+                $next = self::buildData($p, $r['period'], $sections);
+                // Compare without volatile build time, making unchanged refreshes idempotent.
+                if (isset($before['_meta']['built_at'])) $next['_meta']['built_at'] = $before['_meta']['built_at'];
+            } else {
+                [$from, $to] = self::range($r['period']);
+                foreach ($sections as $s) {
+                    if (($s['type'] ?? '') !== 'auto') continue;
+                    $source = $s['source'] ?? '';
+                    if ($source === 'monthly_photos' || $source === 'monthly_satellite') {
+                        $next[$s['key']] = ReportMediaService::collect($source === 'monthly_photos' ? 'photo' : 'satellite', $p, $from, $to);
+                    } elseif ($source === 'visits') {
+                        $next[$s['key']] = self::visits($p, $from, $to);
+                    }
+                }
+            }
+            $changed = [];
+            foreach (array_unique(array_merge(array_keys($before), array_keys($next))) as $key) {
+                if (($before[$key] ?? null) !== ($next[$key] ?? null)) $changed[] = $key;
+            }
+            if ($changed) {
+                if ($scope === 'all') $next['_meta']['built_at'] = now_utc();
+                else $next['_meta']['media_refreshed_at'] = now_utc();
+                DB::update('reports', ['data_json'=>json_encode($next, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), 'updated_at'=>now_utc()], 'id=? AND status="draft"', [$id]);
+                AuditLog::write('report.api_refresh', 'report', $id, ['scope'=>$scope,'sections'=>$changed,'token'=>$tokenId], $userId);
+            }
+            return ['ok'=>true,'id'=>$id,'status'=>'draft','scope'=>$scope,'updated'=>$changed];
+        });
+    }
+
     /** AI draft of narrative sections from the report's approved data. Returns [key => text]. */
     public static function draft(array $r, ?string $only = null): array
     {
