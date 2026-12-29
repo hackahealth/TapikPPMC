@@ -473,6 +473,9 @@ CREATE TABLE IF NOT EXISTS satellite_images (
   note VARCHAR(255) NULL,
   created_by INT UNSIGNED NULL,
   created_at DATETIME NOT NULL,
+  report_status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  report_reviewed_by INT UNSIGNED NULL,
+  report_reviewed_at DATETIME NULL,
   KEY idx_sat_proj (project_id, captured_at),
   CONSTRAINT fk_sat_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -499,7 +502,9 @@ CREATE TABLE IF NOT EXISTS reports (
   content_json MEDIUMTEXT NULL,
   ai_provider VARCHAR(30) NULL,
   prepared_by INT UNSIGNED NULL,
+  review_assignee_id INT UNSIGNED NULL,
   approved_by INT UNSIGNED NULL,
+  approved_name VARCHAR(150) NULL,
   approved_at DATETIME NULL,
   published_at DATETIME NULL,
   content_sha256 CHAR(64) NULL,
