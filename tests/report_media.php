@@ -9,11 +9,16 @@ namespace App\Core {
                 if (!str_contains($sql,'m.type="photo"') || !str_contains($sql,'v.status="approved"') || !str_contains($sql,'m.quarantine IN ("none","approved")') || !str_contains($sql,'v.project_id=m.project_id') || !str_contains($sql,'m.taken_at BETWEEN')) throw new \RuntimeException('unsafe photo select');
                 $records=self::$photos;
             } else {
-                if (!str_contains($sql,'m.report_status="approved"') || !str_contains($sql,'m.report_reviewed_by IS NOT NULL') || !str_contains($sql,'m.captured_at BETWEEN')) throw new \RuntimeException('unsafe satellite select');
+                if (!str_contains($sql,'m.report_status="approved"') || !str_contains($sql,'m.report_reviewed_by IS NOT NULL') || (!str_contains($sql,'m.captured_at BETWEEN') && !str_contains($sql,'m.captured_at < ?')) || !str_contains($sql,'m.report_reviewed_at IS NOT NULL')) throw new \RuntimeException('unsafe satellite select');
                 $records=self::$sat;
             }
-            if (isset($args[2]) && !str_contains($sql,'m.project_id=?')) throw new \RuntimeException('missing project scope');
-            return array_values(array_filter($records,fn($m)=>$m['eligible']&&$m['captured_at']>=$args[0]&&$m['captured_at']<=$args[1]&&(!isset($args[2])||$m['project_id']===$args[2])));
+            $prior=str_contains($sql,'m.captured_at < ?');
+            $pid=$args[$prior?1:2]??null;
+            if ($pid!==null && !str_contains($sql,'m.project_id=?')) throw new \RuntimeException('missing project scope');
+            if ($pid===null && !str_contains($sql,'p.monitoring_paused=0')) throw new \RuntimeException('missing portfolio scope');
+            $rows=array_values(array_filter($records,fn($m)=>$m['eligible']&&!empty($m['stored_path'])&&!empty($m['sha256'])&&($prior?$m['captured_at']<$args[0]:$m['captured_at']>=$args[0]&&$m['captured_at']<=$args[1])&&($pid!==null?$m['project_id']===$pid:empty($m['paused']))));
+            usort($rows,fn($a,$b)=>[$a['project_id'],$a['captured_at'],$a['id']]<=>[$b['project_id'],$b['captured_at'],$b['id']]);
+            return $rows;
         }
         public static function one(string $sql,array $args=[]):?array {
             if (!str_contains($sql,'m.id=? AND m.project_id=?')) throw new \RuntimeException('unsafe lookup');
@@ -46,6 +51,24 @@ namespace {
     $sats=Media::collect('satellite',['id'=>7],'2026-12-22','2027-01-20');
     check(array_column($photos['images'],'id')===[1],'month project and quarantine');
     check(array_column($sats['images'],'id')===[11],'only approved satellite');
+    DB::$sat=[
+        array_replace($sat,['id'=>21,'captured_at'=>'2026-12-21']),
+        array_replace($sat,['id'=>22,'captured_at'=>'2026-12-10']),
+        array_replace($sat,['id'=>23,'captured_at'=>'2026-12-21','eligible'=>false]),
+        array_replace($sat,['id'=>24,'captured_at'=>'2027-01-21']),
+        array_replace($sat,['id'=>25,'captured_at'=>'2026-12-21','stored_path'=>'']),
+        array_replace($sat,['id'=>31,'project_id'=>8,'captured_at'=>'2026-12-20']),
+        array_replace($sat,['id'=>32,'project_id'=>8,'captured_at'=>'2026-12-23']),
+        array_replace($sat,['id'=>41,'project_id'=>9,'captured_at'=>'2026-12-20','paused'=>true]),
+    ];
+    $ref=Media::collect('satellite',['id'=>7],'2026-12-22','2027-01-20');
+    check(array_column($ref['images'],'id')===[21],'latest approved earlier capture only');
+    check($ref['images'][0]['date']==='2026-12-21'&&$ref['images'][0]['reference']===true&&str_contains($ref['images'][0]['caption'],'دوره قبل'),'true capture date and prior label');
+    check(Media::find(['project_id'=>7,'data_json'=>json_encode(['monthly_satellite'=>$ref])],'satellite',21)!==null,'reference is renderable');
+    $overall=Media::collect('satellite',null,'2026-12-22','2027-01-20');
+    check(array_column($overall['images'],'id')===[32,21],'per-project fallback, monthly priority, paused excluded');
+    check(Media::collect('satellite',['id'=>10],'2026-12-22','2027-01-20')['images']===[],'no other project reference');
+    DB::$sat=[$sat,array_replace($sat,['id'=>12,'eligible'=>false])];
     $r=['project_id'=>7,'data_json'=>json_encode(['monthly_photos'=>$photos,'monthly_satellite'=>$sats])];
     check(Media::find($r,'photo',1)!==null,'approved snapshot');
     check(Media::find($r,'photo',3)===null,'unlisted media');
