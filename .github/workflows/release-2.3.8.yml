@@ -1,0 +1,72 @@
+name: Validate and publish 2.3.8
+on:
+  pull_request:
+    paths:
+      - 'app/bootstrap.php'
+      - '.github/workflows/release-2.3.8.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/bootstrap.php'
+permissions:
+  contents: read
+concurrency:
+  group: release-2.3.8-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd, mbstring, zip, curl, xml, intl
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate version, PHP and report security regressions
+        run: |
+          grep -F "define('APP_VERSION', '2.3.8');" app/bootstrap.php
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l >/dev/null
+          php tests/report_media.php
+          php tests/report_refresh.php
+          php tests/report_image_variant.php
+          node worker/test.mjs
+      - name: Build full install package and verify checksum
+        run: |
+          ./build.sh
+          cd dist
+          sha256sum TapikPPMC-2.3.8.zip > TapikPPMC-2.3.8.zip.sha256
+          sha256sum -c TapikPPMC-2.3.8.zip.sha256
+          unzip -tq TapikPPMC-2.3.8.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TapikPPMC-2.3.8
+          path: |
+            dist/TapikPPMC-2.3.8.zip
+            dist/TapikPPMC-2.3.8.zip.sha256
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TapikPPMC-2.3.8
+      - name: Publish tested immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c TapikPPMC-2.3.8.zip.sha256
+          if gh release view v2.3.8 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+          gh release create v2.3.8 TapikPPMC-2.3.8.zip TapikPPMC-2.3.8.zip.sha256 --target "$GITHUB_SHA" --title "TapikPPMC 2.3.8" --notes "Report refresh and private optimized report images (#24, #25; PR #26). Original evidence and quarantine preserved. PR #22 is not included."
