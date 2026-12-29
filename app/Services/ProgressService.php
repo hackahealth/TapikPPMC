@@ -167,5 +167,6 @@ final class ProgressService
         DB::run('INSERT INTO progress_snapshots (project_id, snap_date, planned, actual, claimed, spi) VALUES (?,?,?,?,?,?)
                  ON DUPLICATE KEY UPDATE planned = VALUES(planned), actual = VALUES(actual), claimed = VALUES(claimed), spi = VALUES(spi)',
             [$projectId, date('Y-m-d'), $s['planned'], $s['actual'], $s['claimed'], $s['spi']]);
+        ForecastService::refresh($projectId);
     }
 }
