@@ -22,6 +22,7 @@ final class Migrator
         ['visit_media', 'transcript', 'MEDIUMTEXT NULL'],
         ['visit_media', 'ai_status', 'VARCHAR(10) NULL'],
         ['visit_media', 'ai_error', 'VARCHAR(255) NULL'],
+        ['field_progress_approvals', 'source', "VARCHAR(24) NOT NULL DEFAULT 'visit'"],
     ];
 
     public static function runSchema(\PDO $pdo): void
@@ -36,6 +37,11 @@ final class Migrator
         $mediaType = DB::value("SELECT COLUMN_TYPE FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='visit_media' AND COLUMN_NAME='type'");
         if (!str_contains((string)$mediaType, "'file'")) {
             $pdo->exec("ALTER TABLE visit_media MODIFY type ENUM('photo','video','audio','text','file') NOT NULL");
+        }
+        // Administrative approvals are allowed without a visit or an API token (web session).
+        foreach (['visit_id'=>'INT UNSIGNED NULL','token_id'=>'BIGINT UNSIGNED NULL'] as $name=>$definition) {
+            $nullable = DB::value("SELECT IS_NULLABLE FROM information_schema.columns WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='field_progress_approvals' AND COLUMN_NAME=?",[$name]);
+            if ($nullable === 'NO') $pdo->exec("ALTER TABLE field_progress_approvals MODIFY `$name` $definition");
         }
         foreach (self::COLUMNS as [$t, $c, $def]) {
             $has = (int)DB::value('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [$t, $c]);

@@ -156,7 +156,7 @@ final class ApiController
                     $out = [];
                     foreach ($existing as $row) {
                         $w = $row['wbs_code'];
-                        if (!isset($clean[$w]) || (int)$row['visit_id']!==$visit || $row['observed_date']!==$date ||
+                        if (($row['source'] ?? 'visit') !== 'visit' || !isset($clean[$w]) || (int)$row['visit_id']!==$visit || $row['observed_date']!==$date ||
                             (int)$row['approved_by']!==(int)$u['id'] || (int)$row['token_id']!==(int)$this->token['id'] ||
                             (float)$row['approved_progress']!==$clean[$w]['progress'] || $row['reason']!==$clean[$w]['reason'])
                             throw new \DomainException('request_id_conflict');
@@ -190,13 +190,24 @@ final class ApiController
         json_out($result);
     }
 
+    /** Separate manager-only decision path; evidence requirements for field approvals stay intact. */
+    public function approveAdminProgress(string $id): void
+    {
+        $u = $this->staff('admin');
+        $p = $this->project($id);
+        try {
+            $r = \App\Services\AdminProgressService::approve((int)$p['id'],$u,(int)$this->token['id'],$this->body());
+        } catch (\DomainException $e) { json_out(['error'=>$e->getMessage()],422); }
+        json_out($r);
+    }
+
     public function fieldProgressHistory(string $id): void
     {
         $this->auth();
         $p = $this->project($id);
         $limit = max(1,min(100,(int)query('limit',50)));
         $after = max(0,(int)query('after',0));
-        $rows = DB::all("SELECT a.id,a.project_id,a.visit_id,a.wbs_code,a.observed_date,a.approved_progress,a.previous_progress,a.reason,a.approved_by,a.created_at,u.full_name AS approver FROM field_progress_approvals a LEFT JOIN users u ON u.id=a.approved_by WHERE a.project_id=? AND a.id>? ORDER BY a.id LIMIT " . ($limit+1), [$p['id'],$after]);
+        $rows = DB::all("SELECT a.id,a.project_id,a.visit_id,a.source,a.wbs_code,a.observed_date,a.approved_progress,a.previous_progress,a.reason,a.approved_by,a.created_at,u.full_name AS approver FROM field_progress_approvals a LEFT JOIN users u ON u.id=a.approved_by WHERE a.project_id=? AND a.id>? ORDER BY a.id LIMIT " . ($limit+1), [$p['id'],$after]);
         $more = count($rows)>$limit;
         $rows = array_slice($rows,0,$limit);
         json_out(['items'=>$rows,'next_after'=>$more ? (int)end($rows)['id'] : null]);
@@ -958,6 +969,8 @@ final class ApiController
                 '/me' => $get('کاربر توکن'),
                 '/projects/{id}' => $get('خلاصه نیروگاه', $idp),
                 '/projects/{id}/progress' => $get('پیشرفت بندهای WBS', $idp),
+                '/projects/{id}/admin-progress' => $post('ثبت مستقیم مدیر (admin/write): date, request_id, confirm, items[{wbs,progress,reason}], visit_id اختیاری'),
+                '/projects/{id}/field-progress' => $get('تاریخچه تصمیمات مستقیم و منبع ثبت', $idp) + $post('تأیید بر مبنای بازدید (write)'),
                 '/projects/{id}/documents' => $get('مدارک نیروگاه', $idp),
                 '/warnings' => $get('هشدارهای باز'),
                 '/forecast' => $get('پیش‌بینی مگاوات بهره‌برداری', [['name' => 'months', 'in' => 'query', 'schema' => ['type' => 'integer']]]),

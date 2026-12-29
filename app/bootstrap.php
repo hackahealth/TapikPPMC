@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_VERSION', '2.3.3');
+define('APP_VERSION', '2.3.4');
 
 spl_autoload_register(function (string $class): void {
     if (strncmp($class, 'App\\', 4) !== 0) {

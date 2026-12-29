@@ -54,6 +54,7 @@ $r->get('/projects/{id}/edit', [ProjectController::class, 'edit']);
 $r->post('/projects/{id}', [ProjectController::class, 'update']);
 $r->get('/projects/{id}/logo', [ProjectController::class, 'logo']);
 $r->post('/projects/{id}/members', [ProjectController::class, 'members']);
+$r->post('/projects/{id}/admin-progress', [ProjectController::class, 'approveAdminProgress']);
 
 // documents & MDL
 $r->get('/projects/{id}/documents', [DocumentController::class, 'index']);
@@ -179,6 +180,7 @@ $r->get('/api/v1/projects', [ApiController::class, 'projects']);
 $r->get('/api/v1/projects/{id}', [ApiController::class, 'project_']);
 $r->get('/api/v1/projects/{id}/progress', [ApiController::class, 'progress']);
 $r->post('/api/v1/projects/{id}/field-progress', [ApiController::class, 'approveFieldProgress']);
+$r->post('/api/v1/projects/{id}/admin-progress', [ApiController::class, 'approveAdminProgress']);
 $r->get('/api/v1/projects/{id}/field-progress', [ApiController::class, 'fieldProgressHistory']);
 $r->get('/api/v1/visits/{id}/minutes', [ApiController::class, 'visitMinutes']);
 $r->get('/api/v1/visits/{id}/minutes.docx', [ApiController::class, 'visitMinutesDocx']);

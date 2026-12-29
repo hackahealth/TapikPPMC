@@ -72,7 +72,8 @@ $fileLink = function (array $f) use ($canEdit) {
 
 <?php if ($canEdit): ?>
 <div class="card mb-3 border-success" id="submit"><div class="card-header">تأیید نهایی و ارسال برای مشاور</div><div class="card-body small">
-  <?php if ($problems): ?><div class="alert alert-warning py-2"><?= implode('<br>', array_map('e', $problems)) ?></div><?php endif; ?>
+  <?php if ($problems): ?><div class="alert alert-warning py-2"><strong>ارسال گزارش به دلیل موارد زیر فعال نیست:</strong><br><?= implode('<br>', array_map('e', $problems)) ?></div><?php endif; ?>
+  <?php if (\App\Core\Auth::is('admin')): ?><div class="alert alert-info py-2">برای تصمیم مدیریتی مستقل و بدون پیوست، از <a href="<?= url('projects/'.$r['project_id'].'#admin-progress') ?>">ثبت مستقیم پیشرفت در شناسنامه پروژه</a> استفاده کنید. این فرم مخصوص گردش گزارش و مستندات است.</div><?php endif; ?>
   <p class="text-muted">ابتدا تغییرات را ذخیره کنید. پس از ارسال، گزارش و اسناد قفل می‌شود و دیگر قابل ویرایش یا حذف نیست.</p>
   <?php if ($otpEnabled): ?><form method="post" action="<?= url('progress/' . $r['id'] . '/otp') ?>" class="mb-2"><?= Csrf::field() ?><button class="btn btn-sm btn-outline-secondary">ارسال کد تأیید پیامکی</button></form><?php endif; ?>
   <form method="post" action="<?= url('progress/' . $r['id'] . '/submit') ?>" onsubmit="return confirm('پس از ارسال، گزارش قابل ویرایش نیست. ادامه می‌دهید؟')"><?= Csrf::field() ?>

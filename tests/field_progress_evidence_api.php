@@ -68,6 +68,7 @@ namespace {
     function now_utc():string{return '2026-01-02 12:00:00';}
     require __DIR__.'/../app/Services/FieldProgressEvidenceService.php';
     require __DIR__.'/../app/Controllers/ApiController.php';
+    require __DIR__.'/../app/Services/AdminProgressService.php';
     use App\Core\DB; use App\Core\Auth; use App\Core\AuditLog; use App\Controllers\ApiController;
     $args=['visit_id'=>71,'date'=>'2026-01-02','request_id'=>'fixture-batch-0001','confirm'=>true,'items'=>[['wbs'=>'A','progress'=>44,'reason'=>'synthetic observation'],['wbs'=>'B','progress'=>0,'reason'=>'synthetic correction']]];
     function run(array $input):ResponseSent { $_SERVER['HTTP_AUTHORIZATION']='Bearer synthetic-only'; $_POST=$input;try{(new ApiController())->approveFieldProgress('LAB');}catch(ResponseSent $r){return $r;}throw new RuntimeException('missing response');}
@@ -89,4 +90,36 @@ namespace {
     AuditLog::$fail=true;try{run($fresh);throw new RuntimeException('expected audit failure');}catch(RuntimeException $e){eq($e->getMessage(),'audit_failure');}
     eq(count(DB::$rows),2);eq(DB::$recalc,['A','B']);eq(DB::$snapshots,1);eq(count(DB::$audit),1);eq([DB::$visit,DB::$checks,DB::$minutes],$original);
     echo "Field approval actual API fixture passed (atomic rejection, mixed evidence audit, replay, RBAC, strict audit rollback)\n";
+    // Manager-only decisions use the real API and service, with no synthetic visit evidence.
+    function adminRun(array $input):ResponseSent {
+        $_SERVER['HTTP_AUTHORIZATION']='Bearer synthetic-only'; $_POST=$input;
+        try{(new ApiController())->approveAdminProgress('LAB');}catch(ResponseSent $r){return $r;}
+        throw new RuntimeException('missing response');
+    }
+    AuditLog::$fail=false; Auth::$role='admin';
+    $direct=['date'=>'2026-01-02','request_id'=>'fixture-admin-0001','confirm'=>true,
+        'items'=>[['wbs'=>'C','progress'=>100,'reason'=>'Manager assessment without attachment']]];
+    $before=count(DB::$rows); $r=adminRun($direct);eq($r->status,200);
+    eq(count(DB::$rows),$before+1);$row=end(DB::$rows);
+    eq($row['source'],'admin_direct');eq($row['visit_id'],null);eq($row['approved_progress'],100.0);
+    eq($r->body['progress']['actual'],42);eq(end(DB::$audit)['action'],'wbs.admin_approval');
+    eq(adminRun($direct)->body['replayed'],true);eq(count(DB::$rows),$before+1);
+    $conflict=$direct;$conflict['items'][0]['progress']=20;eq(adminRun($conflict)->body['error'],'request_id_conflict');
+    $fresh=$direct;$fresh['request_id']='fixture-admin-0002';$fresh['items'][0]['progress']=0;
+    $fresh['visit_id']=71;eq(adminRun($fresh)->status,200);$row=end(DB::$rows);eq($row['visit_id'],71);eq($row['approved_progress'],0.0);
+    $bad=$fresh;$bad['request_id']='fixture-admin-0003';$bad['items'][]=['wbs'=>'MISSING','progress'=>50,'reason'=>'invalid item'];
+    $before=count(DB::$rows);eq(adminRun($bad)->body['error'],'unknown_wbs_leaf');eq(count(DB::$rows),$before);
+    $bad=$fresh;$bad['request_id']='fixture-admin-0004';$bad['items'][0]['progress']=101;
+    eq(adminRun($bad)->body['error'],'invalid_item');eq(count(DB::$rows),$before);
+    Auth::$role='controller';eq(adminRun($fresh)->status,403);Auth::$role='admin';
+    DB::$scopes='read';eq(adminRun($fresh)->status,403);DB::$scopes='read,write';
+    Auth::$scope=false;eq(adminRun($fresh)->status,403);Auth::$scope=true;
+    $bad=$fresh;$bad['request_id']='fixture-admin-0005';$bad['date']='2026-01-03';
+    eq(adminRun($bad)->body['error'],'approved_visit_and_date_required');
+    $bad=$fresh;$bad['request_id']='fixture-admin-0006';$bad['confirm']=false;eq(adminRun($bad)->body['error'],'invalid_input');
+    $bad=$fresh;$bad['request_id']='fixture-admin-0007';AuditLog::$fail=true;
+    try{adminRun($bad);throw new RuntimeException('expected audit failure');}catch(RuntimeException $e){eq($e->getMessage(),'audit_failure');}
+    eq(count(DB::$rows),$before);eq([DB::$visit,DB::$checks,DB::$minutes],$original);
+    echo "Admin direct API fixture passed (all leaves, no attachment, optional visit, correction to zero, RBAC, atomicity, retry and audit rollback)\n";
+
 }
