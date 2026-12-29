@@ -7,6 +7,7 @@ namespace App\Core;
 final class Docx
 {
     private array $body = [];
+    private array $images = [];
 
     public function __construct(private string $font = 'B Nazanin', private string $latinFont = 'Tahoma')
     {
@@ -84,6 +85,46 @@ final class Docx
         return $this;
     }
 
+    /** Embed an actual raster image, scaled proportionally to fit the report page. */
+    public function image(string $path): bool
+    {
+        $info=@getimagesize($path);
+        if (!$info || !in_array($info['mime']??'',['image/jpeg','image/png','image/webp'],true)) return false;
+        $w=(int)$info[0]; $h=(int)$info[1];
+        if ($w<1 || $h<1) return false;
+        $ext=$info['mime']==='image/png'?'png':'jpg';
+        $bytes=null;
+        if (function_exists('imagecreatefromstring') && $w*$h<=40000000 && ($info['mime']==='image/webp' || max($w,$h)>1600)) {
+            $raw=@file_get_contents($path);
+            $im=$raw===false?false:@imagecreatefromstring($raw);
+            if ($im) {
+                $ratio=min(1,1600/max($w,$h));
+                $nw=max(1,(int)round($w*$ratio)); $nh=max(1,(int)round($h*$ratio));
+                $dst=imagecreatetruecolor($nw,$nh);
+                if ($dst) {
+                    imagefill($dst,0,0,imagecolorallocate($dst,255,255,255));
+                    imagecopyresampled($dst,$im,0,0,0,0,$nw,$nh,$w,$h);
+                    ob_start(); imagejpeg($dst,null,88); $bytes=ob_get_clean();
+                    imagedestroy($dst); $ext='jpg';
+                }
+                imagedestroy($im);
+            }
+        }
+        if ($bytes===null || $bytes===false || $bytes==='') {
+            if ($info['mime']==='image/webp') return false;
+            $bytes=@file_get_contents($path);
+            if ($bytes===false || $bytes==='') return false;
+        }
+        $i=count($this->images)+1;
+        $file='image'.$i.'.'.$ext; $rel='rIdImage'.$i;
+        $this->images[]=['file'=>$file,'rel'=>$rel,'bytes'=>$bytes];
+        $k=min(5400000/$w,4100000/$h);
+        $cx=(int)round($w*$k); $cy=(int)round($h*$k);
+        $drawing='<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'.$cx.'" cy="'.$cy.'"/><wp:docPr id="'.$i.'" name="Photo '.$i.'"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="'.$i.'" name="'.$file.'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'.$rel.'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'.$cx.'" cy="'.$cy.'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+        $this->body[]=$this->p($drawing,'center',60);
+        return true;
+    }
+
     public function pageBreak(): self
     {
         $this->body[] = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
@@ -96,9 +137,14 @@ final class Docx
         $z = new \ZipArchive();
         $z->open($tmp, \ZipArchive::OVERWRITE);
         $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-        $z->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>');
+        $z->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>');
         $z->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-        $z->addFromString('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>');
+        $imageRels='';
+        foreach ($this->images as $im) {
+            $z->addFromString('word/media/'.$im['file'],$im['bytes']);
+            $imageRels.='<Relationship Id="'.$im['rel'].'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'.$im['file'].'"/>';
+        }
+        $z->addFromString('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' . $imageRels . '</Relationships>');
         $styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ' . $ns . '><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="' . $this->latinFont . '" w:hAnsi="' . $this->latinFont . '" w:cs="' . self::x($this->font) . '"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:bidi="fa-IR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/></w:pPr></w:pPrDefault></w:docDefaults>'
             . '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/></w:pPr></w:style>'
             . '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>'
