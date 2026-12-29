@@ -75,6 +75,7 @@ final class Migrator
         self::runSchema(DB::pdo());
         Seeder::all();
         Seeder::upgradeReportMediaTemplates();
+        Seeder::upgradeReportSatelliteReferences();
         $old = Settings::get('schema_version');
         Settings::set('schema_version', APP_VERSION);
         if ($old && $old !== APP_VERSION) {
