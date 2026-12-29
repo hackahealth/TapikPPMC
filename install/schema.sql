@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS projects (
   epc_contractor VARCHAR(200) NULL,
   start_date DATE NULL,
   cod_planned DATE NULL,
+  forecast_override_date DATE NULL,
   status ENUM('development','site_prep','construction','grid','partial','operating','suspended') NOT NULL DEFAULT 'development',
   notes TEXT NULL,
   created_by INT UNSIGNED NULL,
