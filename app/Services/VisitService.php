@@ -70,10 +70,13 @@ final class VisitService
 
     /** Store a media item; photos are stamped with server time + UTM. */
     public static function addMedia(array $visit, int $userId, string $type, ?string $tmpPath, ?string $origName, ?string $text, ?float $lat, ?float $lng,
-                                    string $source = 'web', ?string $wbs = null, bool $clientStamped = false): array
+                                    string $source = 'web', ?string $wbs = null, bool $clientStamped = false, ?string $captureTakenAt = null): array
     {
         $project = DB::one('SELECT * FROM projects WHERE id = ?', [$visit['project_id']]);
         $reasons = [];
+        // API metadata extracted/declared by a client is evidence to review, not live GPS.
+        $claimedCapture = $source === 'api' && ($captureTakenAt !== null || $lat !== null || $lng !== null);
+        if ($claimedCapture) $reasons[] = 'تاریخ یا موقعیت اعلامی فایل نیازمند بررسی مدیر است';
         $exif = ($type === 'photo' && $tmpPath) ? ImageStamp::exif($tmpPath) : [];
         if (($lat === null || $lng === null) && isset($exif['lat'])) {
             $lat = $exif['lat'];
@@ -97,6 +100,11 @@ final class VisitService
         if ($visit['status'] === 'quarantined' || !(int)$visit['inside']) {
             $reasons[] = 'حضور بازرس در محدوده تأیید نشده است';
         }
+        $uploadedAt = now_utc();
+        $takenAt = $captureTakenAt ?? $uploadedAt;
+        if ($captureTakenAt !== null && strtotime($captureTakenAt . ' UTC') < time() - 6 * 3600) {
+            $reasons[] = 'تاریخ اعلامی فایل قدیمی است';
+        }
         $utm = ($lat !== null && $lng !== null) ? Utm::label($lat, $lng) : null;
         $stamped = $clientStamped;
         // photos that already carry the date/UTM watermark of the camera app are kept as they are
@@ -119,12 +127,12 @@ final class VisitService
             'visit_id' => $visit['id'], 'project_id' => $project['id'], 'user_id' => $userId, 'type' => $type,
             'stored_path' => $stored['path'] ?? null, 'original_name' => $stored['name'] ?? null, 'size' => $stored['size'] ?? null,
             'sha256' => $stored['sha256'] ?? ($text !== null ? hash('sha256', $text) : null), 'body' => $text,
-            'lat' => $lat, 'lng' => $lng, 'taken_at' => now_utc(), 'utm' => $utm, 'stamped' => $stamped ? 1 : 0,
+            'lat' => $lat, 'lng' => $lng, 'taken_at' => $takenAt, 'utm' => $utm, 'stamped' => $stamped ? 1 : 0,
             'inside' => $inside ? 1 : 0, 'quarantine' => $q, 'quarantine_reason' => $reasons ? mb_substr(implode('؛ ', $reasons), 0, 250) : null,
-            'wbs_code' => $wbs, 'source' => $source, 'created_at' => now_utc(),
+            'wbs_code' => $wbs, 'source' => $source, 'created_at' => $uploadedAt,
         ]);
         AuditLog::write('visit.media', 'visit', (int)$visit['id'], ['media' => $id, 'type' => $type, 'sha256' => $stored['sha256'] ?? null,
-            'lat' => $lat, 'lng' => $lng, 'inside' => $inside, 'quarantine' => $q, 'source' => $source], $userId);
+            'lat' => $lat, 'lng' => $lng, 'inside' => $inside, 'quarantine' => $q, 'source' => $source, 'taken_at' => $takenAt, 'uploaded_at' => $uploadedAt, 'capture_claimed' => $claimedCapture], $userId);
         return ['id' => $id, 'quarantine' => $q, 'reasons' => $reasons, 'utm' => $utm, 'inside' => $inside];
     }
 
@@ -153,13 +161,13 @@ final class VisitService
      * Same evidence rules as field uploads: stamped with date/UTM, hashed, quarantined unless location is verified.
      * An admin's own upload is approved at once (the admin is the one who would approve it).
      */
-    public static function attach(array $visit, int $userId, string $tmp, string $name, ?string $caption, ?float $lat, ?float $lng, ?string $wbs, string $source, ?string $kind = null, bool $prestamped = false): array
+    public static function attach(array $visit, int $userId, string $tmp, string $name, ?string $caption, ?float $lat, ?float $lng, ?string $wbs, string $source, ?string $kind = null, bool $prestamped = false, ?string $captureTakenAt = null): array
     {
         $mime = function_exists('mime_content_type') ? (string)@mime_content_type($tmp) : '';
         $kind = in_array($kind, ['photo', 'video', 'audio'], true) ? $kind : self::mediaKind($name, $mime);
         if (!$kind) throw new \RuntimeException('فقط عکس، فیلم یا صدا پذیرفته می‌شود: ' . $name);
         $caption = $caption !== null && trim($caption) !== '' ? mb_substr(trim($caption), 0, 2000) : null;
-        $r = self::addMedia($visit, $userId, $kind, $tmp, $name, $caption, $lat, $lng, $source, $wbs ?: null, $prestamped && $kind === 'photo');
+        $r = self::addMedia($visit, $userId, $kind, $tmp, $name, $caption, $lat, $lng, $source, $wbs ?: null, $prestamped && $kind === 'photo', $captureTakenAt);
         // the admin's own upload in the panel is his own review; anything via API/AI or others waits for him
         if ($r['quarantine'] === 'pending' && $source === 'web' && \App\Core\Auth::is('admin')) {
             DB::update('visit_media', ['quarantine' => 'approved', 'decided_by' => $userId, 'decided_at' => now_utc()], 'id = ?', [$r['id']]);

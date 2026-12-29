@@ -1,0 +1,26 @@
+name: Visit media regression
+on:
+  pull_request:
+    paths:
+      - 'app/Controllers/ApiController.php'
+      - 'app/Services/VisitService.php'
+      - 'app/Services/VisitMediaMetadata.php'
+      - 'worker/**'
+      - 'tests/visit_media_metadata.php'
+      - '.github/workflows/visit-media-tests.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Worker regression suite
+        run: node worker/test.mjs
+      - name: PHP lint and synthetic metadata tests
+        run: |
+          php -l app/Controllers/ApiController.php
+          php -l app/Services/VisitService.php
+          php -l app/Services/VisitMediaMetadata.php
+          php -l tests/visit_media_metadata.php
+          php tests/visit_media_metadata.php

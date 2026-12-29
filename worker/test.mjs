@@ -199,3 +199,59 @@ assert.equal(adminResult.structuredContent.items[0].source,'admin_direct');
 assert.equal(adminResult.structuredContent.items[0].approved,0);
 assert.equal(adminCalls,1);
 console.log('Admin direct MCP fixture OK');
+
+
+// Issue #21: synthetic visit-media transport and metadata, not production uploads.
+const upload = tools.find(t => t.name === 'upload_visit_media');
+assert(upload.inputSchema.properties.taken_at);
+const fixture = {visit_id:81, type:'photo', filename:'fixture.webp', data_base64:'UklGRg==',
+  already_stamped:true, taken_at:'2026-01-02T13:20:42+03:30', lat:32.3, lng:54.1};
+let uploadCalls = 0;
+globalThis.fetch = async (url, opts) => {
+  uploadCalls++;
+  assert.equal(url,'https://site.invalid/api/v1/visits/81/media');
+  assert.equal(opts.headers.Authorization,'Bearer test');
+  const {visit_id,...body} = fixture;
+  assert.deepEqual(JSON.parse(opts.body),body);
+  return Response.json({ok:true,media:{quarantine:'pending'}});
+};
+const uploadRpc = arguments_ => rpc('tools/call',{name:'upload_visit_media',arguments:arguments_});
+assert.equal((await uploadRpc(fixture)).structuredContent.media.quarantine,'pending');
+assert.equal((await uploadRpc({...fixture,data_base64:'data:image/webp;base64,UklGRg=='})).structuredContent.ok,true);
+for (const bad of [{url:'/mnt/data/photo.webp'}, {url:'http://example.invalid/a.jpg'}, {url:'https://127.0.0.1/a.jpg'},
+  {url:'https://user:pass@example.invalid/a.jpg'}, {url:'https://example.internal/a.jpg'}, {data_base64:'file_123'},
+  {data_base64:'AAAA',url:'https://example.invalid/x'}, {data_base64:'A'.repeat(4*Math.ceil(25*1024*1024/3)+4)}]) {
+  const res = await uploadRpc({visit_id:81,...bad});
+  assert(res.isError,JSON.stringify(Object.keys(bad)));
+}
+assert.equal(uploadCalls,2);
+for (const mime of ['image/webp','image/jpeg']) {
+  let remoteCalls=0, apiCalls=0;
+  globalThis.fetch=async (url,opts)=>{
+    if(url.startsWith('https://files.invalid/')){
+      remoteCalls++; assert.equal(opts.redirect,'manual'); assert.equal(opts.headers,undefined);
+      return new Response(new Uint8Array([0,1,2]),{headers:{'Content-Type':mime}});
+    }
+    apiCalls++; const b=JSON.parse(opts.body); assert.equal(b.data_base64,'AAEC');
+    assert.equal(b.filename,mime==='image/webp'?'fixture.webp':'fixture.jpg');
+    return Response.json({ok:true,media:{quarantine:'pending'}});
+  };
+  assert.equal((await uploadRpc({visit_id:81,url:'https://files.invalid/fixture',type:'photo'})).structuredContent.ok,true);
+  assert.equal(remoteCalls,1); assert.equal(apiCalls,1);
+}
+for (const response of [
+  () => new Response(null,{status:302,headers:{Location:'https://other.invalid/private'}}),
+  () => new Response(null,{status:403}),
+  () => new Response('<html>login</html>',{headers:{'Content-Type':'text/html'}}),
+  () => new Response(null,{headers:{'Content-Length':String(25*1024*1024+1)}}),
+  () => new Response(new Uint8Array(25*1024*1024+1),{headers:{'Content-Type':'image/webp'}}),
+]) {
+  let calls=0;
+  globalThis.fetch=async (url,opts)=>{calls++;assert(url.startsWith('https://files.invalid/'));return response();};
+  const res=await uploadRpc({visit_id:81,url:'https://files.invalid/file?secret=hidden'});
+  assert(res.isError);assert.equal(calls,1);assert(!res.content[0].text.includes('secret=hidden'));
+}
+globalThis.fetch=async()=>{throw new Error('network error with private URL');};
+const failedUpload = await uploadRpc({visit_id:81,url:'https://files.invalid/file'});
+assert(failedUpload.isError);assert(!failedUpload.content[0].text.includes('private URL'));
+console.log('Issue #21: attachment Base64, WebP/JPEG URL, metadata, size, URL errors and redirect tests OK');

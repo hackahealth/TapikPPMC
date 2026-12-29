@@ -475,7 +475,7 @@ final class ApiController
     {
         $base = rtrim((string)Config::get('app.url'), '/');
         return ['id' => (int)$m['id'], 'project_id' => (int)$m['project_id'], 'mime' => function_exists('mime_content_type') && $m['stored_path'] && is_file(\App\Services\FileStore::path($m['stored_path'])) ? (mime_content_type(\App\Services\FileStore::path($m['stored_path'])) ?: 'application/octet-stream') : null, 'visit_id' => $m['visit_id'] !== null ? (int)$m['visit_id'] : null, 'type' => $m['type'], 'caption' => $m['body'],
-            'has_file' => (bool)$m['stored_path'], 'name' => $m['original_name'], 'size' => $m['size'] !== null ? (int)$m['size'] : null, 'sha256' => $m['sha256'], 'taken_at' => $m['taken_at'],
+            'has_file' => (bool)$m['stored_path'], 'name' => $m['original_name'], 'size' => $m['size'] !== null ? (int)$m['size'] : null, 'sha256' => $m['sha256'], 'taken_at' => $m['taken_at'], 'uploaded_at' => $m['created_at'] ?? null,
             'utm' => $m['utm'], 'lat' => $m['lat'], 'lng' => $m['lng'], 'wbs' => $m['wbs_code'], 'source' => $m['source'], 'stamped' => (bool)$m['stamped'],
             'quarantine' => $m['quarantine'], 'quarantine_reason' => $m['quarantine_reason'], 'uploader' => $m['uploader'] ?? null,
             'transcript' => $m['transcript'] ?? null, 'ai_status' => $m['ai_status'] ?? null, 'ai_error' => $m['ai_error'] ?? null,
@@ -611,7 +611,7 @@ final class ApiController
     }
 
     /**
-     * Add a photo or video to a visit (write). Body JSON: {filename, data_base64, type?:photo|video, caption?, wbs?, lat?, lng?}
+     * Add a photo or video to a visit (write). Body JSON: {filename, data_base64, type?:photo|video|audio, caption?, wbs?, lat?, lng?, taken_at?}
      * or multipart with "file". Admin, controller, or the visit's inspector.
      */
     public function addVisitMedia(string $id): void
@@ -620,25 +620,44 @@ final class ApiController
         $v = $this->visitRow($id);
         if (!\App\Services\VisitService::canAddMedia($v)) json_out(['error' => 'forbidden', 'message' => 'فقط مدیر، کنترل پروژه یا بازرس همین بازدید می‌تواند فایل اضافه کند.'], 403);
         $b = $this->body();
+        try {
+            $meta = \App\Services\VisitMediaMetadata::parse($b);
+        } catch (\InvalidArgumentException $e) {
+            json_out(['error' => 'invalid_capture_metadata', 'message' => $e->getMessage()], 422);
+        }
         $tmp = tempnam(APP_ROOT . '/storage/tmp', 'api');
+        if ($tmp === false) json_out(['error' => 'upload_failed', 'message' => 'پوشه موقت بارگذاری در دسترس نیست.'], 500);
         $name = '';
-        if (!empty($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
-            move_uploaded_file($_FILES['file']['tmp_name'], $tmp);
+        $maxBytes = 25 * 1024 * 1024;
+        if (isset($_FILES['file'])) {
+            if ($_FILES['file']['error'] !== UPLOAD_ERR_OK || !move_uploaded_file($_FILES['file']['tmp_name'], $tmp)) {
+                @unlink($tmp);
+                json_out(['error' => 'upload_failed', 'message' => 'بارگذاری multipart ناموفق بود؛ محدودیت حجم هاست را بررسی کنید.'], 400);
+            }
             $name = (string)$_FILES['file']['name'];
         } else {
-            $data = (string)($b['data_base64'] ?? '');
-            if (str_starts_with($data, 'data:')) $data = substr($data, (int)strpos($data, ',') + 1);
-            $bytes = base64_decode(preg_replace('/\s+/', '', $data), true);
-            if ($bytes === false || $bytes === '') { @unlink($tmp); json_out(['error' => 'bad_request', 'message' => 'data_base64 خالی یا نامعتبر است.'], 400); }
-            file_put_contents($tmp, $bytes);
+            $data = $b['data_base64'] ?? '';
+            if (!is_string($data)) { @unlink($tmp); json_out(['error' => 'bad_request', 'message' => 'data_base64 باید متن باشد.'], 400); }
+            if (str_starts_with($data, 'data:')) $data = preg_replace('/^data:[^,]*;base64,/i', '', $data);
+            $data = preg_replace('/\s+/', '', $data);
+            if (strlen($data) > 4 * (int)ceil($maxBytes / 3)) {
+                @unlink($tmp); json_out(['error' => 'file_too_large', 'message' => 'حداکثر حجم فایل ۲۵ MiB است.'], 413);
+            }
+            $bytes = base64_decode($data, true);
+            if ($bytes === false || $bytes === '') { @unlink($tmp); json_out(['error' => 'bad_request', 'message' => 'data_base64 خالی یا نامعتبر است؛ محتوای فایل را ارسال کنید نه مسیر یا شناسه.'], 400); }
+            if (file_put_contents($tmp, $bytes) !== strlen($bytes)) {
+                @unlink($tmp); json_out(['error' => 'upload_failed', 'message' => 'ذخیره موقت فایل ناموفق بود.'], 500);
+            }
             $name = (string)($b['filename'] ?? '');
         }
+        if (filesize($tmp) > $maxBytes) {
+            @unlink($tmp); json_out(['error' => 'file_too_large', 'message' => 'حداکثر حجم فایل ۲۵ MiB است.'], 413);
+        }
         if ($name === '') $name = 'ai-' . gmdate('Ymd-His') . (($b['type'] ?? '') === 'video' ? '.mp4' : '.jpg');
-        $num = fn($k) => isset($b[$k]) && is_numeric($b[$k]) ? (float)$b[$k] : null;
         try {
             $r = \App\Services\VisitService::attach($v, (int)$u['id'], $tmp, $name, isset($b['caption']) ? (string)$b['caption'] : null,
-                $num('lat'), $num('lng'), isset($b['wbs']) ? (string)$b['wbs'] : null, 'api', isset($b['type']) ? (string)$b['type'] : null,
-                array_key_exists('already_stamped', $b) ? filter_var($b['already_stamped'], FILTER_VALIDATE_BOOLEAN) : (bool)$u['photos_prestamped']);
+                $meta['lat'], $meta['lng'], isset($b['wbs']) ? (string)$b['wbs'] : null, 'api', isset($b['type']) ? (string)$b['type'] : null,
+                array_key_exists('already_stamped', $b) ? filter_var($b['already_stamped'], FILTER_VALIDATE_BOOLEAN) : (bool)$u['photos_prestamped'], $meta['taken_at']);
             if ($r['type'] === 'audio' && !empty($b['audio_report']) && \App\Services\AudioReport::configured()) {
                 @set_time_limit(300);
                 $r['audio_report'] = \App\Services\AudioReport::process((int)$r['id'], (int)$u['id']);
@@ -999,7 +1018,7 @@ final class ApiController
                 '/schedules/{id}/review' => ['post' => $post('تأیید/رد برنامه {decision:approve|reject, note} (write)')],
                 '/visits/{id}/review' => ['post' => $post('تأیید/رد بازدید {decision, note} (write)')],
                 '/visits/{id}' => $get('بازدید با عکس‌ها و فیلم‌ها', [['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']]]),
-                '/visits/{id}/media' => ['post' => $post('افزودن عکس/فیلم به بازدید {filename, data_base64, type, caption, wbs, lat, lng} یا multipart file (write)')],
+                '/visits/{id}/media' => ['post' => $post('افزودن عکس/فیلم به بازدید {filename, data_base64, type, caption, wbs, lat, lng, taken_at} یا multipart file (write)')],
                 '/projects/{id}/visits' => $get('بازدیدها و برنامه بازدید', $idp) + ['post' => $post('ثبت بازدید {date, summary, lat, lng, inspector_id} (write)')],
                 '/projects/{id}/gallery' => $get('گالری عکس و فیلم بازدیدهای نیروگاه', $idp),
                 '/media/{id}/transcribe' => ['post' => $post('تبدیل گزارش صوتی به متن و پیش‌نویس گزارش بازدید {apply} (write)')],
