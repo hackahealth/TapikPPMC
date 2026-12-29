@@ -1,4 +1,4 @@
-name: Validate and publish 2.3.6 hotfix
+name: Validate and publish 2.3.7 hotfix
 on:
   pull_request:
     branches: [main]
@@ -34,8 +34,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(grep -oP "APP_VERSION', '\K[^']+" app/bootstrap.php)
-          if [ "$VER" != "2.3.6" ]; then exit 0; fi
-          if gh release view v2.3.6 >/dev/null 2>&1; then exit 0; fi
+          if [ "$VER" != "2.3.7" ]; then exit 0; fi
+          if gh release view v2.3.7 >/dev/null 2>&1; then exit 0; fi
           ./build.sh
           (cd dist && sha256sum "TapikPPMC-$VER.zip" > "TapikPPMC-$VER.zip.sha256")
-          gh release create v2.3.6 --target "$GITHUB_SHA" "dist/TapikPPMC-$VER.zip" "dist/TapikPPMC-$VER.zip.sha256" --title "نسخه 2.3.6 — تصاویر و تأییدکننده گزارش ماهانه" --notes "Monthly report photographs and approved satellite images, embedded Word/print, report reviewer selection from active admin/controller accounts; existing frozen reports unchanged."
+          gh release create v2.3.7 --target "$GITHUB_SHA" "dist/TapikPPMC-$VER.zip" "dist/TapikPPMC-$VER.zip.sha256" --title "نسخه 2.3.7 — تصویر ماهواره‌ای مرجع گزارش" --notes "Use the latest earlier approved satellite capture when a project has no approved capture in the month. Preserve actual capture dates, label previous-period references, refresh only satellite sections of drafts; frozen reports untouched."

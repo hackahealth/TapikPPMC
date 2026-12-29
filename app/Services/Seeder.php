@@ -138,6 +138,24 @@ final class Seeder
         \App\Core\Settings::set('report_media_templates_236','1');
     }
 
+    /** Refresh satellite-only snapshots of existing drafts after reference policy upgrade. */
+    public static function upgradeReportSatelliteReferences(): void
+    {
+        if (\App\Core\Settings::get('report_satellite_references_237') === '1') return;
+        foreach (DB::all('SELECT r.*,t.sections_json FROM reports r JOIN report_templates t ON t.id=r.template_id WHERE r.status="draft"') as $r) {
+            $data=json_decode((string)$r['data_json'],true) ?: [];
+            $old=$data;
+            $p=$r['project_id']?DB::one('SELECT * FROM projects WHERE id=?',[$r['project_id']]):null;
+            if ($r['project_id'] && !$p) continue;
+            [$from,$to]=ReportService::range($r['period']);
+            foreach (ReportService::sections($r) as $s) if (($s['source']??'')==='monthly_satellite') {
+                $data[$s['key']]=ReportMediaService::collect('satellite',$p,$from,$to);
+            }
+            if ($data!==$old) DB::update('reports',['data_json'=>json_encode($data,JSON_UNESCAPED_UNICODE),'updated_at'=>now_utc()],'id=? AND status="draft"',[$r['id']]);
+        }
+        \App\Core\Settings::set('report_satellite_references_237','1');
+    }
+
     public static function all(): array
     {
         $r = ['wbs' => self::wbs(), 'mdl' => self::mdl(), 'checklist' => self::checklist()];

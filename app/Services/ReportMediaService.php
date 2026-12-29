@@ -34,12 +34,39 @@ final class ReportMediaService
     {
         $date=$kind==='photo'?'m.taken_at':'m.captured_at';
         $scope=$p?' AND m.project_id=?':' AND p.monitoring_paused=0';
+        $valid=' AND m.stored_path IS NOT NULL AND m.stored_path <> "" AND m.sha256 IS NOT NULL';
+        $order=' ORDER BY p.row_no,m.project_id,'.$date.',m.id';
         $args=[$from,$kind==='photo'?$to.' 23:59:59':$to];
         if ($p) $args[]=(int)$p['id'];
-        $sql=self::query($kind).' AND '.$date.' BETWEEN ? AND ?'.$scope.' AND m.stored_path IS NOT NULL AND m.stored_path <> "" AND m.sha256 IS NOT NULL ORDER BY p.row_no,'.$date.',m.id';
+        $sql=self::query($kind).' AND '.$date.' BETWEEN ? AND ?'.$scope.$valid.$order;
         $images=[];
-        foreach(DB::all($sql,$args) as $m) $images[]=self::metadata($kind,$m);
-        return ['images'=>$images,'note'=>$images?'':($kind==='photo'?'در این ماه تصویری از بازدیدهای تأییدشده ثبت نشده است.':'در این ماه تصویر ماهواره‌ای تأییدشده برای گزارش وجود ندارد.')];
+        $covered=[];
+        foreach(DB::all($sql,$args) as $m) {
+            $images[]=self::metadata($kind,$m);
+            $covered[(int)$m['project_id']]=true;
+        }
+        // A satellite capture is not necessarily available each month. For each
+        // project without an approved in-period capture, use the latest approved
+        // capture strictly before the period. Never use a future or pending image.
+        if ($kind==='satellite' && (!$p || !$images)) {
+            $args=[$from];
+            if ($p) $args[]=(int)$p['id'];
+            $sql=self::query($kind).' AND '.$date.' < ?'.$scope.$valid.$order;
+            $prior=[];
+            foreach(DB::all($sql,$args) as $m) {
+                $pid=(int)$m['project_id'];
+                if (isset($covered[$pid])) continue;
+                // Ascending date and id: the final row is the latest per project.
+                $prior[$pid]=$m;
+            }
+            foreach($prior as $m) {
+                $image=self::metadata($kind,$m);
+                $image['reference']=true;
+                $image['caption']='تصویر مرجع از دوره قبل؛ '.$image['caption'];
+                $images[]=$image;
+            }
+        }
+        return ['images'=>$images,'note'=>$images?'':($kind==='photo'?'در این ماه تصویری از بازدیدهای تأییدشده ثبت نشده است.':'تا پایان دوره گزارش، تصویر ماهواره‌ای تأییدشده‌ای وجود ندارد.')];
     }
 
     /** Require a matching snapshot reference, correct project scope, current approval and unmodified file. */

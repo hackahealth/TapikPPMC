@@ -19,7 +19,7 @@ final class ReportService
     public const SOURCES = [
         'profile' => 'مشخصات نیروگاه', 'progress' => 'پیشرفت وزنی و انحراف', 'documents' => 'مدارک بررسی‌شده در دوره', 'visits' => 'بازدیدهای دوره',
         'warnings' => 'هشدارهای باز نیروگاه', 'forecast' => 'پیش‌بینی بهره‌برداری نیروگاه', 'scurve' => 'منحنی S (برنامه/واقعی)',
-        'monthly_photos' => 'تصاویر بازدیدهای تأییدشده ماه', 'monthly_satellite' => 'تصاویر ماهواره‌ای تأییدشده ماه',
+        'monthly_photos' => 'تصاویر بازدیدهای تأییدشده ماه', 'monthly_satellite' => 'تصاویر ماهواره‌ای تأییدشده',
         'portfolio' => 'وضعیت کلی پروژه‌ها', 'forecast6' => 'پیش‌بینی مگاوات ۶ ماه', 'warnings_all' => 'همه هشدارهای باز',
     ];
 
@@ -38,6 +38,19 @@ final class ReportService
             $data = json_decode((string)($template['data_json'] ?? ''), true) ?: [];
             $s = array_values(array_filter($s, fn($v)=>!in_array($v['source'] ?? '', ['monthly_photos','monthly_satellite'],true) || array_key_exists($v['key'],$data)));
         }
+        // Keep frozen historical report titles intact. For a snapshot that
+        // contains a prior-period reference, remove the misleading monthly label.
+        $data = json_decode((string)($template['data_json'] ?? ''), true) ?: [];
+        foreach ($s as &$section) {
+            if (($section['source']??'')!=='monthly_satellite' || ($section['title']??'')!=='تصاویر ماهواره‌ای تأییدشده ماه') continue;
+            foreach ($data[$section['key']]['images']??[] as $image) {
+                if (!empty($image['reference'])) {
+                    $section['title']='تصاویر ماهواره‌ای تأییدشده';
+                    break;
+                }
+            }
+        }
+        unset($section);
         return $s;
     }
 
