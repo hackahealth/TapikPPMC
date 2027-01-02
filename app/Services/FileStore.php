@@ -74,22 +74,28 @@ final class FileStore
         return mb_substr($n !== '' ? $n : 'file', -150);
     }
 
+    /** Shared integrity check for REST and direct MCP; do not expose stored paths. */
+    public static function verifiedFile(string $rel, ?string $expectedSha = null): array
+    {
+        $p = self::path($rel);
+        if (!is_file($p)) throw new \OutOfBoundsException('file_not_found');
+        if ($expectedSha !== null && !hash_equals($expectedSha, (string)hash_file('sha256', $p))) {
+            \App\Core\AuditLog::write('file.tamper', 'file', null, ['path' => $rel]);
+            throw new \DomainException('file_tamper');
+        }
+        $mime = function_exists('mime_content_type') ? (string)@mime_content_type($p) : 'application/octet-stream';
+        if (in_array($mime, ['text/html', 'image/svg+xml', 'application/javascript', 'text/javascript'], true)) $mime = 'application/octet-stream';
+        return [$p, $mime];
+    }
+
     /** Send a stored file after re-checking its hash. */
     public static function send(string $rel, string $downloadName, ?string $expectedSha = null, bool $inline = false): never
     {
-        $p = self::path($rel);
-        if (!is_file($p)) {
-            abort(404, 'فایل پیدا نشد.');
-        }
-        if ($expectedSha !== null && !hash_equals($expectedSha, (string)hash_file('sha256', $p))) {
-            \App\Core\AuditLog::write('file.tamper', 'file', null, ['path' => $rel]);
-            abort(409, 'هشدار: هش فایل با مقدار ثبت‌شده مطابقت ندارد؛ فایل پس از بارگذاری تغییر کرده است.');
-        }
-        $mime = function_exists('mime_content_type') ? (string)@mime_content_type($p) : 'application/octet-stream';
-        if (in_array($mime, ['text/html', 'image/svg+xml', 'application/javascript', 'text/javascript'], true)) {
-            $mime = 'application/octet-stream';
-            $inline = false;
-        }
+        try {
+            [$p, $mime] = self::verifiedFile($rel, $expectedSha);
+        } catch (\OutOfBoundsException) { abort(404, 'فایل پیدا نشد.'); }
+          catch (\DomainException) { abort(409, 'هشدار: هش فایل با مقدار ثبت‌شده مطابقت ندارد؛ فایل پس از بارگذاری تغییر کرده است.'); }
+        if ($mime === 'application/octet-stream') $inline = false;
         header('Content-Type: ' . $mime);
         header('X-Content-Type-Options: nosniff');
         header("Content-Security-Policy: default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'");

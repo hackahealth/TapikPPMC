@@ -7,6 +7,8 @@ DirectoryIndex index.php
   # block internal folders
   RewriteRule ^(app|config|storage|docs|vendor)(/|$) - [F,L]
   RewriteRule ^(build\.sh|composer\.(json|lock)|README\.md|\.git) - [F,L]
+  # Native stateless MCP; REST and Worker remain unchanged.
+  RewriteRule ^mcp/?$ mcp.php [L]
   # front controller
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d

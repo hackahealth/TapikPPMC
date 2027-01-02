@@ -1,0 +1,1430 @@
+[
+  {
+    "name": "sms_status",
+    "description": "مدیر — پنل اصلی و پشتیبان، خط و تنظیمات قالب بدون کلید",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_credit",
+    "description": "مدیر — اعتبار SMS.ir",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_lines",
+    "description": "مدیر — خطوط SMS.ir",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_history",
+    "description": "مدیر — سوابق ارسال بدون متن یا شماره",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_delivery",
+    "description": "مدیر — وضعیت تحویل با شناسه رکورد sms_history",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_test",
+    "description": "مدیر — یک پیامک عادی به خود مدیر",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_test_otp",
+    "description": "مدیر — کد آزمایشی به خود مدیر",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_send",
+    "description": "مدیر — ارسال پیامک به یک کاربر فعال با شناسه کاربر",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "confirm"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "sms_configure",
+    "description": "مدیر — اصلاح خط، شناسه قالب یا نام متغیر SMS.ir بدون تغییر کلید",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "string"
+        },
+        "template_id": {
+          "type": "string"
+        },
+        "parameter": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_backups",
+    "description": "مدیر — فهرست نسخه‌های پشتیبان",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "run_backup",
+    "description": "مدیر — ایجاد پشتیبان دستی طبق تنظیمات سایت",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "confirm"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_activity",
+    "description": "مدیر — سوابق فعالیت بدون جزئیات خصوصی",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "verify_activity",
+    "description": "مدیر — بررسی یکپارچگی گزارش فعالیت",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ai_models",
+    "description": "مدیر — مدل فعلی و مدل‌های موجود هوش مصنوعی",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "whoami",
+    "description": "کاربر و نقش توکن فعلی",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "list_projects",
+    "description": "فهرست نیروگاه‌ها با ظرفیت، وضعیت، پیشرفت واقعی/برنامه، SPI و پیش‌بینی بهره‌برداری",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "development|site_prep|construction|grid|partial|operating|suspended"
+        },
+        "county": {
+          "type": "string"
+        },
+        "q": {
+          "type": "string",
+          "description": "جستجو در نام، متقاضی یا کد"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_project",
+    "description": "خلاصه یک نیروگاه: مشخصات، پیشرفت، برنامه فعال، هشدارها، آخرین بازدید",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "شناسه یا کد نیروگاه"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "get_progress",
+    "description": "پیشرفت هر بند WBS (وزن، تأییدشده، ادعا، برنامه، انحراف) و تاریخچه",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "YYYY-MM-DD میلادی (اختیاری)"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "approve_field_progress",
+    "description": "تأیید مستقیم پیشرفت یک یا چند بند WBS بر مبنای بازدید تأییدشده، فقط مدیر/کنترلر با توکن نوشتن و دستور صریح کاربر. تاریخ باید تاریخ بازدید باشد؛ بند باید در چک‌لیست یا مشاهده غیرخالی ذخیره‌شده صورتجلسه همان بازدید ثبت شده باشد. تصمیم جدید حتی اصلاح کاهشی را پایدار ثبت می‌کند. اقلام دیگر تغییر نمی‌کنند.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "visit_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "description": "Unique idempotency key; reuse only for identical retry"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "wbs": {
+                "type": "string"
+              },
+              "progress": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "wbs",
+              "progress",
+              "reason"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "visit_id",
+        "date",
+        "confirm",
+        "request_id",
+        "items"
+      ]
+    }
+  },
+  {
+    "name": "approve_admin_progress",
+    "description": "ثبت مستقیم درصد همه بندهای برگ WBS طبق تصمیم صریح مدیر با توکن write؛ بدون نیاز به پیوست یا وجود بند در چک‌لیست. تاریخ میلادی و دلیل اجباری؛ بازدید تأییدشده اختیاری. صفر و اصلاح کاهشی معتبر است. منبع admin_direct و تاریخچه ثبت می‌شود.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "visit_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "description": "Unique idempotency key; reuse only for identical retry"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "wbs": {
+                "type": "string"
+              },
+              "progress": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "wbs",
+              "progress",
+              "reason"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "date",
+        "confirm",
+        "request_id",
+        "items"
+      ]
+    }
+  },
+  {
+    "name": "get_field_progress_history",
+    "description": "سوابق تصمیمات مستقیم مدیر/کنترلر، درصد قبل و بعد، دلیل، منبع (visit یا admin_direct)، شناسه بازدید اختیاری و تاریخ",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "get_documents",
+    "description": "مدارک و MDL نیروگاه با وضعیت بررسی",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "get_visits",
+    "description": "بازدیدهای میدانی و برنامه بازدید نیروگاه",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "get_visit",
+    "description": "جزئیات بازدید و تمام بندهای چک‌لیست، فهرست صفحه‌بندی شده مدیا با نوع و MIME؛ برای متن صورتجلسه get_visit_minutes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "شناسه بازدید"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "photo",
+            "video",
+            "audio",
+            "text",
+            "file"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "get_visit_minutes",
+    "description": "صورتجلسه ثبت‌شده با شماره، عنوان، سربرگ، مشاهدات، چک‌لیست، بازرس، تاریخ و لینک چاپ خصوصی؛ مقدار خالی با صفر فرق دارد.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "download_visit_minutes_docx",
+    "description": "نسخه Word واقعی صورتجلسه ثبت‌شده، تا ۵ مگابایت؛ برای PDF از download_visit_minutes_pdf استفاده کنید.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "download_visit_minutes_pdf",
+    "description": "فایل PDF واقعی صورتجلسه ذخیره‌شده با همان مجوز مشاهده بازدید؛ خطای 503 یعنی موتور PDF نصب نشده است و نسخه Word یا چاپ خصوصی جایگزین است.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "get_project_gallery",
+    "description": "گالری صفحه‌بندی شده مدیای نیروگاه، گروه‌بندی شده بر اساس بازدید؛ ادامه با next_after",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "شناسه یا کد نیروگاه"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "photo",
+            "video",
+            "audio",
+            "text",
+            "file"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "view_visit_media",
+    "description": "دریافت محتوای فایل مجاز بازدید تا ۵ مگابایت؛ عکس/صوت مستقیماً و سایر باینری‌ها به شکل resource. برای فایل بزرگ از api_url خصوصی با همان Bearer استفاده کنید.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "create_visit",
+    "description": "ثبت بازدید گذشته (بدون تأیید حضور زنده) برای پروژه و بازرس مجاز. تاریخ میلادی یا شمسی؛ بازدید در قرنطینه تا تأیید مدیر. نیاز به دسترسی نوشتن.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "description": "شناسه یا کد نیروگاه"
+        },
+        "date": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "inspector_id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "project_id",
+        "date"
+      ]
+    }
+  },
+  {
+    "name": "reschedule_visit",
+    "description": "اصلاح تاریخ بازدید ثبت‌شده غیرحضوری و تأییدنشده؛ حفظ شناسه و شواهد، بدون تغییر تاریخ واقعی مدیا/GPS. دلیل الزامی؛ تاریخ آینده یا بازدید تأییدشده مجاز نیست.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "date": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "id",
+        "date",
+        "reason"
+      ]
+    }
+  },
+  {
+    "name": "set_visit_checks",
+    "description": "ثبت یا ویرایش تکی/جمعی مشاهده چک‌لیست با شناسه ردیف و WBS. صفر با null متفاوت است؛ evidence_ids شناسه مدیای همین بازدید و بند است. هیچ پیشرفت یا مدیایی تأیید نمی‌شود. کل دسته اتمیک است.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "check_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "wbs": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "nok",
+                  "na"
+                ]
+              },
+              "progress": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 500
+              },
+              "evidence_ids": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "required": [
+              "check_id",
+              "wbs"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "checks"
+      ]
+    }
+  },
+  {
+    "name": "upload_visit_media",
+    "description": "بارگذاری فایل بازدید از base64 تا ۲۵ MiB؛ دریافت URL در مسیر مستقیم مجاز نیست. کنترل قرنطینه و نقش‌ها همان REST است.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "visit_id": {
+          "type": "integer"
+        },
+        "filename": {
+          "type": "string",
+          "description": "نام فایل با پسوند، مثل site.jpg یا walk.mp4"
+        },
+        "data_base64": {
+          "type": "string",
+          "description": "محتوای فایل به base64 (یا data URL)"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "photo",
+            "video",
+            "audio"
+          ]
+        },
+        "caption": {
+          "type": "string",
+          "description": "شرح عکس/فیلم/صدا"
+        },
+        "wbs": {
+          "type": "string",
+          "description": "کد بند WBS"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "already_stamped": {
+          "type": "boolean",
+          "description": "عکس خودش واترمارک تاریخ/UTM دارد؛ واترمارک دوباره زده نشود (پیش‌فرض: تنظیم کاربر)"
+        },
+        "audio_report": {
+          "type": "boolean",
+          "description": "برای صدا: بلافاصله با هوش مصنوعی به گزارش بازدید تبدیل شود"
+        }
+      },
+      "required": [
+        "visit_id",
+        "data_base64"
+      ]
+    }
+  },
+  {
+    "name": "audio_to_report",
+    "description": "تبدیل گزارش صوتی بازرس (media id از get_visit) به متن کامل و پیش‌نویس گزارش بازدید: خلاصه، نتیجه و درصد پیشرفت بندهای چک‌لیست، مشکلات. با apply=false فقط متن و پیشنهاد برمی‌گردد و چیزی ثبت نمی‌شود. همه‌چیز تا بازبینی مدیر موقت است.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "شناسه فایل صوتی"
+        },
+        "apply": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "write_visit_report",
+    "description": "نوشتن گزارش نهایی بازدید (پیش‌نویس تا تأیید مدیر): summary متن گزارش، mode=replace|append، checks=[{check_id,wbs,result,progress,note,evidence_ids}]; در WBS چندردیفی شناسه ردیف الزامی. فقط از مشاهدات واقعی (متن صدا، عکس‌ها، یادداشت‌ها) استفاده کنید.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "شناسه بازدید"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "replace",
+            "append"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "check_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "wbs": {
+                "type": "string"
+              },
+              "result": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "nok",
+                  "na"
+                ]
+              },
+              "progress": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 100
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 500
+              },
+              "evidence_ids": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "required": [
+              "wbs"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "setup_bot",
+    "description": "راه‌اندازی ربات بله یا تلگرام (فقط مدیر): ذخیره توکن و ثبت وب‌هوک سایت. خروجی شامل مشخصات ربات و وضعیت وب‌هوک است.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "enum": [
+            "bale",
+            "telegram"
+          ],
+          "default": "bale"
+        },
+        "token": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "list_warnings",
+    "description": "هشدارهای زودهنگام باز (قرمز/زرد)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "get_forecast",
+    "description": "پیش‌بینی مگاوات بهره‌برداری ماه‌های آینده (قطعی/محتمل/کم‌احتمال) و تاریخ پیش‌بینی هر نیروگاه",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "months": {
+          "type": "integer",
+          "default": 6
+        }
+      }
+    }
+  },
+  {
+    "name": "get_queue",
+    "description": "کارهای در انتظار بررسی (مدارک، بازدید، قرنطینه، برنامه، گزارش)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "list_reports",
+    "description": "فهرست گزارش‌های ماهانه",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "get_report",
+    "description": "یک گزارش با جدول‌های داده تأییدشده و متن بخش‌ها",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "create_report",
+    "description": "ساخت پیش‌نویس گزارش ماهانه (نیاز به دسترسی نوشتن). بدون project_id گزارش کلی ساخته می‌شود.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "period": {
+          "type": "string",
+          "description": "دوره شمسی مانند 1405-08"
+        },
+        "template_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period"
+      ]
+    }
+  },
+  {
+    "name": "refresh_report",
+    "description": "به‌روزرسانی داده‌های تأییدشده گزارش پیش‌نویس (مدیر/کنترلر با دسترسی write). scope=media (پیش‌فرض): تصاویر و بازدیدها؛ درصد پیشرفت و متن ثابت می‌ماند. all: بازسازی همه جداول تأییدشده. سپس get_report را فراخوانی کنید.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "media",
+            "all"
+          ],
+          "default": "media"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "write_report_sections",
+    "description": "نوشتن بخش‌های متنی گزارش پیش‌نویس بر اساس داده‌های همان گزارش. sections: {کلید بخش: متن}. فقط از داده‌های گزارش استفاده کنید.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "sections": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "sections"
+      ]
+    }
+  },
+  {
+    "name": "upsert_projects",
+    "description": "ورود یا ویرایش گروهی نیروگاه‌ها. هر مورد با id یا code یا (پروانه/سرمایه‌گذار) تطبیق داده می‌شود؛ اگر نبود ساخته می‌شود. فیلدها: code, row_no, name, investor (برای ساخت الزامی), permit_no, contract_type, county, location_desc, substation, voltage_kv, capacity_mw, operating_mw, lat, lng, employer_rep_name, employer_rep_mobile, applicant_rep_name, applicant_rep_mobile, epc_contractor, start_date, cod_planned (میلادی یا شمسی), forecast_override_date (پیش‌بینی مدیریتی، میلادی یا شمسی؛ null برای حذف), status, notes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "projects"
+      ]
+    }
+  },
+  {
+    "name": "set_project_wbs_dates",
+    "description": "تنظیم تاریخ‌های برنامه/واقعی بندهای WBS یک نیروگاه. items: [{wbs, planned_start, planned_finish, actual_start, actual_finish}] (میلادی YYYY-MM-DD یا شمسی 1405/01/15)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "items"
+      ]
+    }
+  },
+  {
+    "name": "upsert_user",
+    "description": "ساخت یا ویرایش کاربر (فقط مدیر). role: admin|controller|inspector|employer|applicant. بدون password رمز موقت برگردانده می‌شود. project_ids عضویت در نیروگاه‌ها را جایگزین می‌کند.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "full_name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "mobile": {
+          "type": "string"
+        },
+        "organization": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        },
+        "is_active": {
+          "type": "boolean"
+        },
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "username"
+      ]
+    }
+  },
+  {
+    "name": "list_pending",
+    "description": "فهرست همه موارد منتظر تصمیم با شناسه: مدارک، برنامه‌های زمانی، گزارش‌های پیشرفت، بازدیدها و فایل‌های قرنطینه",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "get_progress_report",
+    "description": "جزئیات گزارش پیشرفت متقاضی: درصد ادعایی هر بند، تاریخ‌ها، اسناد مثبته (نام، هش، لینک)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "review_progress_report",
+    "description": "بررسی گزارش پیشرفت: decision=accept (approved: {کد WBS: درصد تأییدی}؛ اگر خالی باشد درصد ادعایی تأیید می‌شود) یا return (note الزامی). فقط پس از مشاهده اسناد تصمیم بگیرید.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "return"
+          ]
+        },
+        "approved": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "notes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "decision"
+      ]
+    }
+  },
+  {
+    "name": "review_document",
+    "description": "بررسی مدرک ارسال‌شده: code A (تأیید) | B (تأیید با اصلاحات) | C (اصلاح و ارسال مجدد) | D (رد). برای C و D یادداشت الزامی است. approved_progress برای مدارک غیر MDL.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "approved_progress": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "review_schedule",
+    "description": "تأیید یا رد برنامه زمان‌بندی ارسال‌شده (decision=approve|reject؛ برای رد note الزامی)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "decision"
+      ]
+    }
+  },
+  {
+    "name": "review_visit",
+    "description": "تأیید یا رد گزارش بازدید میدانی (decision=approve|reject)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "decision"
+      ]
+    }
+  },
+  {
+    "name": "list_users",
+    "description": "فهرست کاربران با نقش، موبایل، وضعیت و نیروگاه‌های عضو",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "delete_user",
+    "description": "حذف کاربر (فقط مدیر؛ با شناسه یا نام کاربری). سوابق فعالیت او باقی می‌ماند.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "id",
+        "confirm"
+      ]
+    }
+  },
+  {
+    "name": "delete_project",
+    "description": "حذف کامل یک نیروگاه و همه سوابق وابسته (فقط مدیر؛ شناسه یا کد)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "id",
+        "confirm"
+      ]
+    }
+  },
+  {
+    "name": "get_settings",
+    "description": "همه تنظیمات سایت (مقادیر محرمانه پوشیده)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "update_settings",
+    "description": "تغییر تنظیمات سایت: settings = {کلید: مقدار}. مثال کلیدها: site_name, org_name, employer_name, sms_driver, otp_required, worker_url, worker_secret, ai_provider, ai_key, visit_daily_capacity, holidays, update_repo, update_via_worker",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "settings"
+      ]
+    }
+  },
+  {
+    "name": "check_update",
+    "description": "بررسی نسخه جدید سامانه در گیت‌هاب (فقط مدیر)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "apply_update",
+    "description": "نصب نسخه جدید سامانه با پشتیبان‌گیری کامل پیش از نصب (فقط مدیر و فقط به درخواست صریح کاربر)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "فقط با درخواست صریح کاربر"
+        }
+      },
+      "required": [
+        "version",
+        "confirm"
+      ]
+    }
+  },
+  {
+    "name": "reset_data",
+    "description": "حذف همه داده‌های عملیاتی سایت (نیروگاه‌ها، کاربران به‌جز صاحب توکن، مدارک، بازدیدها، برنامه‌ها، گزارش‌ها). پیش از حذف پشتیبان کامل گرفته می‌شود؛ تنظیمات، WBS، قالب‌ها و گزارش فعالیت‌ها می‌مانند. فقط مدیر و فقط وقتی کاربر صریحاً خواسته است. confirm باید DELETE-ALL باشد.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "confirm": {
+          "type": "string",
+          "enum": [
+            "DELETE-ALL"
+          ]
+        }
+      },
+      "required": [
+        "confirm"
+      ]
+    }
+  },
+  {
+    "name": "decide_quarantine_media",
+    "description": "تأیید یا رد فایل قرنطینه‌شده بازدید (فقط مدیر)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "decision"
+      ]
+    }
+  }
+]
