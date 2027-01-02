@@ -53,7 +53,8 @@
       <td><form method="post" action="<?= url('profile/tokens/' . $t['id'] . '/revoke') ?>"><?= Csrf::field() ?><button class="btn btn-sm btn-outline-danger">ابطال</button></form></td></tr><?php endforeach; ?>
     <?php if (!$tokens): ?><tr><td colspan="4" class="text-muted">توکنی ندارید.</td></tr><?php endif; ?></tbody></table>
     <div class="text-muted">مستندات API: <a href="<?= url('api/openapi.json') ?>" dir="ltr"><?= e($appUrl) ?>/api/openapi.json</a>
-    <br>MCP مستقیم (Streamable HTTP): <code dir="ltr" class="user-select-all"><?= e(rtrim($appUrl, '/')) ?>/mcp</code> — توکن را تنها در هدر Authorization: Bearer وارد کنید.
+    <br>MCP مستقیم (Streamable HTTP): <code dir="ltr" class="user-select-all"><?= e(rtrim($appUrl, '/')) ?>/mcp.php</code> — توکن را تنها در هدر Authorization: Bearer وارد کنید.
+    <br>MCP Lite (مدل محلی): <code dir="ltr" class="user-select-all"><?= e(rtrim($appUrl, '/')) ?>/mcp-lite.php</code> — ابتدا whoami و get_tool_guide را اجرا کنید.
     <?php if ($w = Settings::get('worker_url')): ?><br>MCP از طریق Worker: <code dir="ltr"><?= e(rtrim($w, '/')) ?>/mcp</code> — در کلاینت هوش مصنوعی، توکن را به‌عنوان Bearer وارد کنید.<?php endif; ?></div>
   </div></div></div>
   <?php endif; ?>

@@ -44,7 +44,7 @@ if ($body===false||strlen($body)>DirectServer::MAX_REQUEST) mcp_problem(413,-326
 try { $message=json_decode($body,false,128,JSON_THROW_ON_ERROR); }
 catch (\JsonException) { mcp_problem(400,-32700,'Parse error'); }
 try {
-    $out=DirectServer::rpc($message);
+    $out=DirectServer::rpc($message,defined('PPMC_MCP_LITE') && PPMC_MCP_LITE);
     if ($out===null) mcp_reply(202);
     mcp_reply(200,$out);
 } catch (\Throwable) { mcp_problem(500,-32603,'Internal error'); }

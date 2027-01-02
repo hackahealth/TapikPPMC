@@ -82,6 +82,16 @@ final class ApiController
             'site' => Settings::siteName(), 'version' => APP_VERSION]);
     }
 
+    /** Scoped lightweight name-resolution data for native MCP. No progress joins or sensitive contact fields. */
+    public function mcpProjectChoices(): void
+    {
+        $this->auth();
+        $scope=Auth::projectScope();
+        $where=$scope===null?'1=1':($scope?'id IN ('.implode(',',array_map('intval',$scope)).')':'1=0');
+        $rows=DB::all("SELECT id, code, name, investor, capacity_mw, county, status FROM projects WHERE $where ORDER BY row_no,id");
+        $this->respond(['projects'=>$rows]);
+    }
+
     public function projects(): void
     {
         $this->auth();
@@ -767,7 +777,7 @@ final class ApiController
     }
 
     /** Record a claimed past visit, never live GPS or WBS approval. */
-    public function createVisit(string $id): void
+    public function createVisit(string $id, bool $preview=false, bool $guarded=false): void
     {
         $u=$this->auth('write');
         if (!Auth::is('admin','controller','inspector')) $this->respond(['error'=>'forbidden'],403);
@@ -779,7 +789,7 @@ final class ApiController
         if (!Auth::canViewProject((int)$p['id'])) $this->respond(['error'=>'forbidden'],403);
         if (!empty($p['monitoring_paused'])) $this->respond(['error'=>'monitoring_paused'],422);
         $b=$this->body();
-        if (array_diff(array_keys($b),['date','summary','lat','lng','inspector_id'])) $this->respond(['error'=>'bad_visit'],422);
+        if (array_diff(array_keys($b),array_merge(['date','summary','lat','lng','inspector_id'],$guarded?['confirm','preview_hash']:[]))) $this->respond(['error'=>'bad_visit'],422);
         try { $date=VMS::date($b['date']??null); [$lat,$lng]=VMS::coordinates($b); }
         catch (\DomainException $e) { $this->respond(['error'=>$e->getMessage()],422); }
         if (array_key_exists('summary',$b) && (!is_string($b['summary']) || mb_strlen($b['summary'])>20000)) $this->respond(['error'=>'bad_summary'],422);
@@ -788,13 +798,26 @@ final class ApiController
             if (!is_int($b['inspector_id']) || $b['inspector_id']<1) $this->respond(['error'=>'bad_inspector'],422);
             $insp=$b['inspector_id'];
             if (Auth::is('inspector') && $insp!==(int)$u['id']) $this->respond(['error'=>'forbidden'],403);
-            $i=DB::one('SELECT id,role FROM users WHERE id=? AND is_active=1',[$insp]);
+            $i=DB::one('SELECT id,role,full_name FROM users WHERE id=? AND is_active=1',[$insp]);
             if (!$i || (!in_array($i['role'],['admin','controller','inspector'],true))) $this->respond(['error'=>'bad_inspector'],422);
             if ($i['role']==='inspector' && !DB::value('SELECT COUNT(*) FROM project_members WHERE project_id=? AND user_id=?',[$p['id'],$insp]) && !DB::value('SELECT COUNT(*) FROM visit_plans WHERE project_id=? AND inspector_id=? AND planned_date=? AND status="approved"',[$p['id'],$insp,$date])) $this->respond(['error'=>'inspector_outside_project'],422);
+        }
+        if($preview||$guarded){
+            // A preview is an input-binding checksum, not a permission or proof of attendance.
+            if(!isset($b['inspector_id']))$this->respond(['error'=>'inspector_required'],422);
+            $candidate=['project_id'=>(int)$p['id'],'project_code'=>$p['code'],'project_name'=>$p['name']??'', 'capacity_mw'=>$p['capacity_mw']??null,'inspector_id'=>$insp,'inspector_name'=>$i['full_name']??$u['full_name']??null,'date'=>$date,'lat'=>$lat,'lng'=>$lng,'summary'=>trim($b['summary']??'')];
+            $hash=hash('sha256',json_encode([$candidate,(int)$u['id'],(int)$this->token['id']],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+            $existing=DB::all('SELECT id,status FROM visits WHERE project_id=? AND inspector_id=? AND DATE(checkin_at)=? AND status<>"rejected" ORDER BY id DESC LIMIT 20',[(int)$p['id'],$insp,$date]);
+            if($preview)$this->respond(['ok'=>true,'preview_only'=>true,'candidate'=>$candidate,'preview_hash'=>$hash,'existing'=>$existing,'can_create'=>!$existing,'status_after_create'=>'quarantined']);
+            if(($b['confirm']??false)!==true||!is_string($b['preview_hash']??null)||!hash_equals($hash,$b['preview_hash']))$this->respond(['error'=>'preview_confirmation_required'],422);
+            if($existing)$this->respond(['error'=>'possible_duplicate_visit'],409);
         }
         $vid=\App\Services\VisitService::createRecorded($p,$insp,$date,$lat,$lng,trim($b['summary']??''),'api',(int)$u['id'],(int)$this->token['id']);
         $this->visitResponse($this->visitRow((string)$vid));
     }
+
+    public function mcpPreviewVisit(string $id): void { $this->createVisit($id,true,false); }
+    public function mcpGuardedVisit(string $id): void { $this->createVisit($id,false,true); }
 
     /** Create or update a user. Body: {username, full_name, role, mobile?, organization?, password?, is_active?, project_ids?:[...]} — admin only. */
     public function upsertUser(): void
